@@ -76,7 +76,7 @@ const cyclesOf = m => S.d.cycles.filter(c => c.exp === m.exp && c.mat === m.key)
 const shown = c => S.grp.has(c.group) && S.exps.has(c.exp);
 const expName = e => S.d.exps[e].name;
 const cycName = c => c.j ? `cycle ${c.j}` : 'cycle 0 (fresh)';
-const isRet = x => x && x.kind === 'return';   // back in the beam after a cell change, no anneal logged
+const isRet = x => x && x.kind === 'storage';   // RGC cell change: stored in liquid argon (87 K) while out of the beam
 function axes(svg, { L, R, T, B, W, H, x0, x1, y0, y1, sx, sy, xl, yl, nx = 6, ny = 5, yfmt = v => v, xfmt = v => v, zero }) {
   let o = '';
   for (const v of niceTicks(y0, y1, ny)) o += `<line x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}" stroke="${v === zero ? 'var(--zero)' : 'var(--track)'}"/><text x="${L - 6}" y="${sy(v) + 4}" text-anchor="end">${yfmt(v)}</text>`;
@@ -102,26 +102,27 @@ function cycTip(c) {
 function summary() {
   const d = S.d, cs = d.cycles;
   const seg = sg => { const v = d.segs.filter(x => x.sign === sg).map(x => x.slope); return { m: med(v), n: v.length, k: v.filter(x => x * sg < 0).length }; };
-  const stp = sg => { const v = d.steps.filter(x => x.sign === sg && !isRet(x)).map(x => x.df); return { m: med(v), n: v.length, k: v.filter(x => x * sg > 5).length }; };
-  const ps = cs.filter(c => c.pslope != null), rs = cs.filter(c => c.ratio != null && !isRet(c));
-  const nh3 = ps.filter(c => c.group === 'NH3 5 T');
+  const stp = sg => { const v = d.steps.filter(x => x.sign === sg).map(x => x.df); return { m: med(v), n: v.length, k: v.filter(x => x * sg > 5).length }; };
+  const ps = cs.filter(c => c.pslope != null), rs = cs.filter(c => c.ratio != null);
   const fp = seg(1), fn = seg(-1), sp = stp(1), sn = stp(-1);
   const fig = (v, unit, l, col) => `<div class="fig"><div class="v"${col ? ` style="color:${col}"` : ''}>${v}<small>${unit}</small></div><div class="l">${l}</div></div>`;
   // frequency step at an anneal against polarization recovery, one point per anneal and sign (as in the plot)
   const sx = [], sy = [];
-  for (const c of cs) for (const nm of ['pos', 'neg']) if (!isRet(c) && c[`step_${nm}`] != null && c.ratio != null) { sx.push(c[`step_${nm}`]); sy.push(c.ratio); }
+  for (const c of cs) for (const nm of ['pos', 'neg']) if (c[`step_${nm}`] != null && c.ratio != null) { sx.push(c[`step_${nm}`]); sy.push(c.ratio); }
   const mean = a => a.reduce((p, q) => p + q, 0) / a.length, mx = mean(sx), my = mean(sy);
   const r = sx.reduce((a, x, i) => a + (x - mx) * (sy[i] - my), 0) / Math.sqrt(sx.reduce((a, x) => a + (x - mx) ** 2, 0) * sy.reduce((a, y) => a + (y - my) ** 2, 0));
   const ref = n => `<a href="#refs">[${n}]</a>`;
+  const nd = k => cs.filter(c => c.exp === 'rgc' && c.group === 'ND3' && c.ratio != null && (c.kind === 'storage') === k).map(c => c.ratio);
+  const ndS = nd(true), ndB = nd(false);
   $('#sumHead').textContent = 'The microwave frequencies drift apart with dose, but how far they come back at an anneal does not predict how well polarization recovers';
-  $('#sumText').innerHTML = `In all three targets, the frequencies for the two polarization signs drift apart as dose builds up in a cycle and mostly step back toward each other at an anneal. The size of that step back has no bearing on how well polarization recovers. McKee ${ref(1)} describes the drift for ND₃; neither earlier paper relates the step to recovery. The rest confirms the known behaviour of irradiated ammonia ${ref(2)}: after its peak, polarization falls with dose in almost every cycle, and an anneal brings the next peak back to about the previous one. <a href="#about">About the data</a> compares these numbers with both papers.`;
+  $('#sumText').innerHTML = `In all three targets, the frequencies for the two polarization signs drift apart as dose builds up in a cycle and mostly step back toward each other at an anneal. The size of that step back has no bearing on how well polarization recovers. McKee ${ref(1)} describes the drift for ND₃; neither earlier paper relates the step to recovery. RGC cell changes count as anneals here, because a cell waits in liquid argon (87 K) while it is out of the beam. For ND₃, those days in liquid argon brought back more polarization than the 10–60 minute baths did. The rest confirms the known behaviour of irradiated ammonia ${ref(2)}: after its peak, polarization falls with dose in almost every cycle, and an anneal brings the next peak back to about the previous one. <a href="#about">About the data</a> compares these numbers with both papers.`;
   $('#figs').innerHTML =
     fig(signed(fp.m) + ' / ' + signed(fn.m), 'MHz per Pe/cm²', `Frequency drift, positive / negative sign, median: outward in ${fp.k + fn.k} of ${fp.n + fn.n} cycles`) +
     fig('r = ' + num(r, 2), '', `Frequency step at an anneal (median ${signed(sp.m)} / ${signed(sn.m)} MHz, back in ${sp.k + sn.k} of ${sp.n + sn.n}) against peak recovery, ${sx.length} points`) +
-    fig(signed(med(nh3.map(c => c.pslope)), 1), '%/Pe/cm²', `Known: NH₃ 5 T polarization after the peak, median. Falls in ${nh3.filter(c => c.pslope < 0).length} of ${nh3.length} cycles`) +
-    fig('×' + num(med(rs.map(c => c.ratio)), 2), '', `Known: peak after an anneal / peak before, median. Higher in ${rs.filter(c => c.ratio > 1).length} of ${rs.length}`);
+    fig('×' + num(med(ndS), 2) + ' / ×' + num(med(ndB), 2), '', `RGC ND₃ peak after / before, median: days in liquid argon at a cell change (${ndS.length}) / 10–60 min bath (${ndB.length})`) +
+    fig('×' + num(med(rs.map(c => c.ratio)), 2), '', `Known: peak after an anneal / peak before, median. Higher in ${rs.filter(c => c.ratio > 1).length} of ${rs.length}. Polarization falls after the peak in ${ps.filter(c => c.pslope < 0).length} of ${ps.length} cycles`);
   const e = d.exps;
-  $('#stats').textContent = EXPS.map(k => `${e[k].name} ${e[k].n_events.toLocaleString()} events, ${d.mats.filter(m => m.exp === k).length} materials, ${e[k].n_anneals} anneals`).join(' · ') +
+  $('#stats').textContent = EXPS.map(k => `${e[k].name} ${e[k].n_events.toLocaleString()} events, ${d.mats.filter(m => m.exp === k).length} materials, ${e[k].n_anneals} anneals${e[k].n_storage ? ` + ${e[k].n_storage} cell changes` : ''}`).join(' · ') +
     ` · ${cs.length} cycles · built ${d.generated.slice(0, 10)}`;
   $('#psrc').innerHTML = EXPS.map(k => `<li>${esc(e[k].name)}: ${esc(e[k].psrc)}.</li>`).join('');
 }
@@ -221,15 +222,15 @@ function drawEx() {
     const xv = XA(a);
     if (!inX(xv)) return;
     const x = sx(xv), sel = S.cyc && S.cyc.j === i + 1, ret = isRet(a), fill = tempCol(a.T) || 'var(--panel)', r = ret ? 7.5 : 9;
-    const lc = ret ? 'var(--muted)' : 'var(--anneal)';
+    const lc = 'var(--anneal)';
     svg += `<line x1="${x}" x2="${x}" y1="${T - 12}" y2="${yb}" stroke="${lc}" stroke-width="${sel ? 2.2 : 1.1}" stroke-dasharray="${sel ? '' : ret ? '1.5 3' : '4 3'}"/>` +
       `<circle cx="${x}" cy="${T - 18}" r="${r}" fill="${fill}" stroke="${lc}" stroke-width="1.5"${ret ? ' stroke-dasharray="2 2"' : ''}/>` +
-      `<text class="badge-t" x="${x}" y="${T - 14.5}" text-anchor="middle" style="fill:${ret ? 'var(--muted)' : a.T != null && a.T > 90 ? '#fff' : 'var(--ink)'}">${i + 1}</text>`;
+      `<text class="badge-t" x="${x}" y="${T - 14.5}" text-anchor="middle" style="fill:${a.T != null && a.T > 90 ? '#fff' : 'var(--ink)'}">${i + 1}</text>`;
     hits.push({ x, y: T - 18, a, i, kind: 'A' });
   });
   box.innerHTML = `<svg>${svg}</svg>`;
   hoverable(box, svg, hits, 16, h => {
-    if (h.kind === 'A') return `<b>${isRet(h.a) ? 'Back in the beam' : 'Anneal'} ${h.i + 1}</b> · ${esc(h.a.label)}${h.a.flip ? ' · flipped' : ''}${h.a.src ? `<br><span class="muted">${esc(h.a.src)}</span>` : ''}<br>${fmtT(h.a.t)} ${tzName()}<br>dose on the material <span class="mono">${h.a.dose}</span> Pe/cm²<br><i>Click for the cycle it started</i>`;
+    if (h.kind === 'A') return `<b>${isRet(h.a) ? 'Cell change' : 'Anneal'} ${h.i + 1}</b> · ${esc(h.a.label)}${h.a.flip ? ' · flipped' : ''}${h.a.src ? `<br><span class="muted">${esc(h.a.src)}</span>` : ''}<br>${fmtT(h.a.t)} ${tzName()}<br>dose on the material <span class="mono">${h.a.dose}</span> Pe/cm²<br><i>Click for the cycle it started</i>`;
     if (h.kind === 'C') return cycTip(h.c) + '<br><i>Click for details</i>';
     const p = h.p;
     if (h.kind === 'P') return `<b class="mono">${signed(p[1], 1)}%</b> · ${p[3]} events<br>${fmtT(p[0])} ${tzName()}<br>dose <span class="mono">${p[2]}</span> Pe/cm²`;
@@ -241,7 +242,7 @@ function drawEx() {
   const known = m.anneals.filter(a => a.T != null).map(a => a.T);
   $('#exLegend').innerHTML = `<span><span class="dot" style="background:var(--neg)"></span>Negative</span><span><span class="dot" style="background:var(--pos)"></span>Positive</span>` +
     `<span>▼ cycle peak</span><span><span class="badge">n</span>anneal, shaded by temperature${known.length ? '' : ' (none recorded)'}</span>` +
-    (m.anneals.some(isRet) ? `<span><span class="badge ret"></span>back in the beam after a cell change</span>` : '') + `<span>Lines: fit within each cycle</span>`;
+    (m.anneals.some(isRet) ? `<span><span class="badge ret"></span>cell change: stored in liquid argon (87 K)</span>` : '') + `<span>Lines: fit within each cycle</span>`;
 }
 function card() {
   const c = S.cyc, el = $('#card');
@@ -325,12 +326,12 @@ function drawOut() {
   const hits = [];
   for (const c of cs.slice().sort((a, b) => (b.min || 0) - (a.min || 0))) {
     const x = sx(c[key]), y = sy(c.ratio), col = tempCol(c.T);
-    svg += mark(SHAPE[c.exp], x, y, minR(c.min), col || 'var(--panel)', col ? 'var(--panel)' : 'var(--muted)', 'fill-opacity=".9"' + (isRet(c) ? ' stroke-dasharray="2 2"' : ''));
+    svg += mark(SHAPE[c.exp], x, y, minR(isRet(c) ? null : c.min), col || 'var(--panel)', col ? 'var(--panel)' : 'var(--muted)', 'fill-opacity=".9"' + (isRet(c) ? ' stroke-dasharray="2 2"' : ''));
     hits.push({ x, y, c });
   }
   box.innerHTML = `<svg>${svg}</svg>`;
   hoverable(box, svg, hits, 12, h => cycTip(h.c), h => openCycle(h.c));
-  $('#outLegend').innerHTML = `<span>${T_LO} K<span class="tbar"></span>${T_HI} K (RGC: 87 K, liquid argon)</span><span>size: 10 → 45 min</span><span>dashed: back in the beam after a cell change (RGC), no anneal logged</span>` +
+  $('#outLegend').innerHTML = `<span>${T_LO} K<span class="tbar"></span>${T_HI} K (RGC: 87 K, liquid argon)</span><span>size: 10 → 45 min</span><span>dashed: RGC cell change, stored in liquid argon for days (fixed size)</span>` +
     EXPS.map(k => `<span><span class="dot ${SHAPE[k] === 's' ? 'sq' : SHAPE[k] === 'd' ? 'dia' : ''}" style="background:var(--muted)"></span>${esc(expName(k))}</span>`).join('');
 }
 function signPoints(f) {   // one point per cycle and sign with both values

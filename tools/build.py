@@ -119,16 +119,17 @@ def load_rgc(proj):
         ann.append({"t": ta, "mats": [key], "T": 87.0, "min": a["bath_min"], "flip": bool(a.get("flip")), "kind": "anneal",
                     "label": (f'{a["bath_min"]} min' if a["bath_min"] else "time not recorded") + " in liquid argon (87 K)",
                     "src": "cell log" + (", time from the polarization record" if moved else "")})
-    # A cell taken out of the beam leaves the refrigerator, and polarization usually comes back higher when it returns,
-    # as after an anneal. Each return after another sample was in the beam starts a cycle too, marked as a return.
+    # A cell taken out of the beam is stored in liquid argon (87 K) until it goes back in: a long anneal at the same
+    # temperature as the logged ones. Each return after another sample was in the beam starts a cycle, marked as storage,
+    # with the time out (last reading before to first after) as its duration.
     for key, ss in stays.items():
         for p, s in zip(ss, ss[1:]):
             if s["after_other"] and not s["anneal"]:
                 out_d = (s["t0"] - p["t1"]) / 86400
-                where = f' in cell {s["cell"]}' if s["cell"] != p["cell"] else ""
-                ann.append({"t": s["t0"], "mats": [key], "T": None, "min": None, "flip": None, "kind": "return",
-                            "label": f"back in the beam{where} after {out_d:.1f} d out (cell change, no anneal logged)",
-                            "src": "cell log"})
+                where = f', back in cell {s["cell"]}' if s["cell"] != p["cell"] else ""
+                ann.append({"t": s["t0"], "mats": [key], "T": 87.0, "min": round(out_d * 1440), "flip": None, "kind": "storage",
+                            "label": f"stored in liquid argon (87 K) for {out_d:.1f} d{where} (cell change)",
+                            "src": "cell log; duration is the time out of the beam"})
     return ev, ann, info
 
 
@@ -373,7 +374,7 @@ def analyse(exp, ev, ann, info):
             cycles.append(cy)
     return {"name": NAMES[exp], "long": LONG[exp], "psrc": PSRC[exp], "n_events": int(len(t)), "n_freq": int(goodf.sum()),
             "n_glitch": n_glitch, "n_ambiguous": n_amb, "n_anneals": len({a["t"] for a in ann if a.get("kind", "anneal") == "anneal"}),
-            "n_returns": len({a["t"] for a in ann if a.get("kind") == "return"})}, mats, segs, steps, cycles
+            "n_storage": len({a["t"] for a in ann if a.get("kind") == "storage"})}, mats, segs, steps, cycles
 
 
 def stamp_assets(site):
@@ -405,7 +406,7 @@ def main():
         out["exps"][exp] = e
         for k, v in (("mats", mats), ("segs", segs), ("steps", steps), ("cycles", cycles)):
             out[k] += v
-        print(f"{exp}: {e['n_events']} events ({e['n_freq']} with frequency), {len(mats)} materials, {e['n_anneals']} anneals, {e['n_returns']} returns, "
+        print(f"{exp}: {e['n_events']} events ({e['n_freq']} with frequency), {len(mats)} materials, {e['n_anneals']} anneals, {e['n_storage']} cell-change storages, "
               f"{len(cycles)} cycles ({sum('peak' in c for c in cycles)} with a polarization peak), {len(steps)} frequency steps; "
               f"dropped {e['n_glitch']} glitches, {e['n_ambiguous']} ambiguous")
     for sg, nm in ((1, "positive"), (-1, "negative")):

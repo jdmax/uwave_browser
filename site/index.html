@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="style.css?v=86480bed46">
+<link rel="stylesheet" href="style.css?v=51909aacbc">
 </head>
 <body>
 <div class="wrap">
@@ -108,17 +108,24 @@
         TGT:PT12:Target_Dose PV followed through cell transfers, as in the RGC Anneals table. g2p and SANE use each browser's
         offline per-material dose. Polarization:</p>
       <ul id="psrc"></ul>
-      <p><b>Material in the beam.</b> RGC has one cell in the beam at a time (cell log). g2p and SANE have two cups and one EIO. Each
-        event is given to the cup whose material was most recently gaining dose, and the other cup's events are dropped.</p>
-      <p><b>Cycles.</b> A cycle runs from one anneal of a material to the next; cycle 0 is the fresh material. The peak is the
-        highest 3-hour running median of hourly |P|, from 30 min after the anneal. After the peak, polarization is followed only while
-        its sign holds and |P| stays above 30% of the peak, so a flip inside a cycle is not read as decay. “Peak / previous” compares
-        the peaks of consecutive cycles, because |P| just before an anneal is often near zero after a flip. “Dose to peak” is the
-        dose the cycle took to reach its peak: a material that is still improving with dose peaks late.</p>
-      <p><b>How anneals were done.</b> RGC: the cell in liquid argon (87 K) for the logged minutes. g2p: plateau temperature and
-        minutes from the anneal temperature logs, else the anneal table. SANE: the anneal list's set point (top Pt sensor) and
-        goal time. Crews made anneals hotter and longer as dose built up, so temperature and duration also reflect how
-        damaged the material already was.</p>
+      <p><b>Material in the beam.</b> RGC has one cell in the beam at a time (cell log). A cell taken out of the beam waits in
+        liquid argon (87 K) until it goes back in, so every RGC cell change is a long anneal for its material. g2p and SANE have
+        two cups on one insert and one EIO. The cup out of the beam stays cold in the refrigerator, so moving between cups is not
+        an anneal. Each event is given to the cup whose material was most recently gaining dose, and the other cup's events are
+        dropped.</p>
+      <p><b>Cycles.</b> A cycle runs from one anneal of a material to the next, counting RGC cell changes as anneals; cycle 0 is
+        the fresh material. The peak is the highest 3-hour running median of hourly |P|, from 30 min after the anneal. After the
+        peak, polarization is followed only while its sign holds and |P| stays above 30% of the peak, so a flip inside a cycle is
+        not read as decay. “Peak / previous” compares the peaks of consecutive cycles, because |P| just before an anneal is often
+        near zero after a flip. “Dose to peak” is the dose the cycle took to reach its peak: a material that is still improving
+        with dose peaks late.</p>
+      <p><b>How anneals were done.</b> RGC: the cell in liquid argon (87 K), either for the logged minutes, or for the days it
+        was out of the beam at a cell change (dashed badges and markers). A cell change's duration runs from the material's
+        last reading before to its first reading after. Most RGC cell-log anneal rows have a date but no time. Each one is placed
+        where the material's polarization readings stop on that day and resume after the anneal. Where a new CLAS-note calibration
+        period starts at the end of such a gap, that gap is used. g2p: plateau temperature and minutes from the anneal temperature
+        logs, else the anneal table. SANE: the anneal list's set point (top Pt sensor) and goal time. Crews made anneals hotter
+        and longer as dose built up, so temperature and duration also reflect how damaged the material already was.</p>
       <p><b>Microwave frequency.</b> The setting the operators chose, not a measured optimum, so flat stretches are times nobody
         retuned and the step at an anneal includes any retuning. The frequency decides the sign: above 140.3 GHz (70.2 GHz at
         2.5 T) pumps negative polarization. The NMR sign agrees for 99.5–100% of readings with |P| above 5%; most of the rest come
@@ -134,33 +141,35 @@
         hold here:</p>
       <ul>
         <li><i>ND<sub>3</sub> improves with dose.</i> In [1], ND<sub>3</sub> started near 27% and passed 40% after about
-          50 Pe/cm². RGC's ND<sub>3</sub> (cell 15-7) rose from 24% to about 50% at 35–55 Pe/cm². After its last anneal, at
-          58 Pe/cm², it reached only 34%.</li>
+          50 Pe/cm². RGC's ND<sub>3</sub> (first filled in cell 15-7) rose from 24% to about 50% at 35–55 Pe/cm². All its peaks
+          of 46% or more came after cell changes, when it had spent days in liquid argon. Its rise therefore mixes the in-beam
+          dose of [1] with long anneals.</li>
         <li><i>Frequency drift.</i> For ND<sub>3</sub>, [1] has the positive-sign frequency falling roughly linearly, by about
           75 MHz over 6 Pe/cm² (about −12 MHz per Pe/cm²). The negative-sign frequency rises by 125 MHz over 8 Pe/cm², with
           75–100 MHz of that in the first 2 Pe/cm². Each frequency moves one way from the start of a cycle until the next
-          anneal, and the two move apart with dose. Here the median positive-sign drift is −13 MHz per Pe/cm² for both
-          ND<sub>3</sub> and NH<sub>3</sub>. The negative-sign frequency also rises fastest early in a cycle: for ND<sub>3</sub>,
-          about +30 MHz per Pe/cm² in the first 2 Pe/cm² and +10 MHz per Pe/cm² after. The straight-line fits on this page
-          therefore understate the early negative-sign drift. At the start of a cycle, RGC ND<sub>3</sub> ran near 140.21 and
-          140.41 GHz, close to the 140.175 and 140.400 GHz in [1].</li>
+          anneal, and the two move apart with dose. Here the median positive-sign drift is −14 MHz per Pe/cm² for
+          ND<sub>3</sub> and −17 MHz per Pe/cm² for NH<sub>3</sub> at 5 T. The negative-sign frequency also rises fastest early
+          in a cycle: for ND<sub>3</sub>, about +35 MHz per Pe/cm² in the first 2 Pe/cm² and +10 MHz per Pe/cm² after. The
+          straight-line fits on this page therefore understate the early negative-sign drift. At the start of a cycle, RGC
+          ND<sub>3</sub> ran near 140.21 and 140.42 GHz, close to the 140.175 and 140.400 GHz in [1].</li>
         <li><i>Anneals.</i> [1] found ND<sub>3</sub> annealed best at 95 K for 60 min, 8 K above its 87 K irradiation
           temperature. The temperature was raised in 5 K steps, up to 115 K, once polarization stopped coming back to its
-          previous maximum after about 15 anneals. RGC annealed at 87 K in liquid argon for 10–60 min and still recovered about
-          the previous peak (median ×1.01 over 11 anneals) until the last anneal. For NH<sub>3</sub>, [2] reports a complete
-          recovery at about 77 K that can be repeated many times; here NH<sub>3</sub> peaks also come back to about the previous
-          one, after anneals at 70–110 K.</li>
+          previous maximum after about 15 anneals. RGC's ND<sub>3</sub> was only ever annealed at 87 K. Its 10–60 min baths
+          mostly fell short of the previous peak (median ×0.83, higher in 3 of 10). The days in liquid argon at its cell changes
+          mostly beat the previous peak (median ×1.33, higher in 6 of 8). This suggests that a long time at 87 K can do for
+          ND<sub>3</sub> what [1] got from a hotter anneal. NH<sub>3</sub> recovered about the same either way (×1.04 after a
+          bath, ×0.99 after a cell change). For NH<sub>3</sub>, [2] reports a complete recovery at about 77 K that can be
+          repeated many times; here NH<sub>3</sub> peaks also come back to about the previous one, after anneals at 70–110 K.</li>
         <li><i>Decay dose.</i> [2] gives the dose that reduces polarization to 1/e: 7 and 17.5 Pe/cm² for NH<sub>3</sub>, which
           shows two distinct regions of decay, and 13 (positive) and 26 (negative) Pe/cm² for ND<sub>3</sub>. Estimated here as the
-          peak divided by the decay slope after it, NH<sub>3</sub> 5 T gives a median 16 (positive) and 12 (negative) Pe/cm². RGC
-          ND<sub>3</sub> gives 9 Pe/cm² positive (6 cycles) and 21 negative (2 cycles), so its negative polarization also decays
-          more slowly. [2] also reads the shift of ND<sub>3</sub>'s best frequency with dose as a sign that its DNP process
-          changes as new radicals form.</li>
+          peak divided by the decay slope after it, NH<sub>3</sub> 5 T gives a median 17 (positive) and 13 (negative) Pe/cm². RGC
+          ND<sub>3</sub> gives 10 (positive) and 27 (negative) Pe/cm², 8 cycles each, close to [2]. [2] also reads the shift of
+          ND<sub>3</sub>'s best frequency with dose as a sign that its DNP process changes as new radicals form.</li>
         <li><i>Decay rate with dose.</i> In [1], the NH<sub>3</sub> decay rate roughly doubles within 20 Pe/cm², while the
           ND<sub>3</sub> rate barely changes up to 100 Pe/cm². Here, the NH<sub>3</sub> 5 T decay after the peak, as a fraction
-          of the peak, also roughly doubles: about 5% per Pe/cm² below 5 Pe/cm², and 8–11% per Pe/cm² above. RGC's
-          ND<sub>3</sub> differs from [1]: about 3–7% per Pe/cm² below 25 Pe/cm², then 11–18% per Pe/cm² at 30–55 Pe/cm². It
-          is a single material, annealed cooler than [1] recommends, so this may not hold in general.</li>
+          of the peak, rises from about 5% per Pe/cm² below 5 Pe/cm² to 7–8% per Pe/cm² above: up, but by less than double.
+          After its baths, RGC's ND<sub>3</sub> decays at 2–8% per Pe/cm², with no trend from 10 to 58 Pe/cm², as in [1].
+          Faster rates, 7–18% per Pe/cm², come only after cell changes, from cycles that start higher.</li>
       </ul>
       <p id="refs">[1] P.M. McKee, “Observations of radiation damage and recovery in ammonia targets,” <i>Nucl. Instrum. Methods
         Phys. Res. A</i> 526 (2004) 60–64, <a href="https://doi.org/10.1016/j.nima.2004.03.151">doi:10.1016/j.nima.2004.03.151</a>.<br>
@@ -177,6 +186,6 @@
     Code © 2026 James Maxwell, <a href="LICENSE.txt">MIT license</a>.</footer>
 </div>
 <div id="tip" hidden></div>
-<script src="app.js?v=13ae46fa11"></script>
+<script src="app.js?v=94ced3cbe9"></script>
 </body>
 </html>

@@ -81,7 +81,12 @@ To preview locally: `cd site; ..\..\rgc_browser\.venv\Scripts\python -m http.ser
 
   |P| > 100% is dropped as a glitch, and 1 h medians with at least 3 events are used.
 * **How anneals were done.**
-  * RGC: liquid argon (87 K) and the logged bath minutes.
+  * RGC: liquid argon (87 K) and the logged bath minutes. Most cell-log anneal rows have a date but no time (logged at
+    noon). These are placed at the end of a gap in the material's polarization readings on that day: preferably one at whose
+    end a new CLAS-note calibration period starts, else the longest one across which |P| changes sign or comes back lower.
+  * RGC cell changes: a cell out of the beam waits in liquid argon (87 K), so each return of a material to the beam after
+    another sample is a storage anneal (`kind: "storage"`), 87 K for the time out (last reading before to first after).
+    g2p and SANE have two cups on one insert; the cup out of the beam stays cold, so a cup change is not an anneal.
   * g2p: plateau temperature and minutes from the anneal temperature logs, else the anneal table.
   * SANE: the anneal list's set point (top Pt sensor, or bottom for the bottom cup where given) and goal minutes.
 * **Microwave sign.** From the frequency: above 140.3 GHz (70.2 GHz at 2.5 T) pumps negative polarization. The NMR sign lags it
@@ -117,8 +122,8 @@ Notes:
 * `mats`: `exp`, `key`, `type`, `field`, `group`, `dose_max`, `n`, `nf`, `agree` (NMR-sign agreement), and:
   * `ppts`: [[t, P % signed, dose Pe/cm², events]], 1 h medians;
   * `fpts`: [[t, f GHz, dose, sign]], 30 min (RGC) or 10 min medians;
-  * `anneals`: [{`t`, `dose`, `T`, `min`, `flip`, `label`, `src`}].
-* `cycles`: {`exp`, `mat`, `group`, `j`, `t0`, `t1`, `T`, `min`, `flip`, `label`, `src`, `d0`, `d1`, `dgain`, `dprev`, `peak`,
+  * `anneals`: [{`t`, `dose`, `T`, `min`, `flip`, `label`, `src`, `kind`}].
+* `cycles`: {`exp`, `mat`, `group`, `j`, `t0`, `t1`, `T`, `min`, `flip`, `label`, `src`, `kind` (anneal | storage), `d0`, `d1`, `dgain`, `dprev`, `peak`,
   `t_peak`, `d_peak`, `h_peak`, `p_end`, `pslope`, `psign`, `flip_in`, `ratio`, `step_*`, `drift_*`, `rec_*`}.
 * `segs`: {`exp`, `mat`, `seg` (cycle), `sign`, `n`, `d0`, `d1`, `slope` (MHz per Pe/cm²)}.
 * `steps`: {`exp`, `mat`, `t`, `n` (anneal number), `sign`, `fb`, `fa` (GHz), `df` (MHz), `dose`, `lag_b`, `lag_a`, `label`}.
