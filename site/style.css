@@ -3,7 +3,7 @@
   --bg: #eef1f4; --panel: #ffffff; --ink: #15202b; --ink-2: #485664; --muted: #778492;
   --line: #d6dde4; --track: #e3e8ed; --canvas-bg: #f7f9fa;
   --accent: #2a78d6; --accent-soft: #dde9f8;
-  --neg: #2a78d6; --pos: #b4531b; --anneal: #7a3fb8; --zero: #9aa6b2;
+  --neg: #2a78d6; --pos: #b4531b; --anneal: #7a3fb8; --zero: #9aa6b2; --t-lo: #cdb8f2; --t-hi: #3a137f;
   --f-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
   --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
@@ -13,14 +13,14 @@
     --bg: #0e141a; --panel: #161f28; --ink: #e5ebf0; --ink-2: #b0bcc7; --muted: #7d8a97;
     --line: #283440; --track: #24303b; --canvas-bg: #111a22;
     --accent: #4d95ea; --accent-soft: #1b2c40;
-    --neg: #4d95ea; --pos: #e5834a; --anneal: #b48af0; --zero: #5b6875; color-scheme: dark;
+    --neg: #4d95ea; --pos: #e5834a; --anneal: #b48af0; --zero: #5b6875; --t-lo: #4a2f86; --t-hi: #e6d7ff; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #0e141a; --panel: #161f28; --ink: #e5ebf0; --ink-2: #b0bcc7; --muted: #7d8a97;
   --line: #283440; --track: #24303b; --canvas-bg: #111a22;
   --accent: #4d95ea; --accent-soft: #1b2c40;
-  --neg: #4d95ea; --pos: #e5834a; --anneal: #b48af0; --zero: #5b6875; color-scheme: dark;
+  --neg: #4d95ea; --pos: #e5834a; --anneal: #b48af0; --zero: #5b6875; --t-lo: #4a2f86; --t-hi: #e6d7ff; color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -82,8 +82,9 @@ button.ghost { border: none; font-size: 18px; background: transparent; }
 @media (max-width: 900px) { .figs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .plotbox { position: relative; width: 100%; min-width: 0; }
 .plotbox > svg { display: block; width: 100%; }
-#ex { height: clamp(420px, 60vh, 580px); }
-#sp, #st { height: 360px; }
+#ex { height: clamp(560px, 78vh, 760px); }
+#sp, #out, #rec, #cpl { height: 340px; }
+#life { height: 360px; }
 .plotbox svg text { font: 11.5px var(--f-body); fill: var(--muted); paint-order: stroke; stroke: var(--panel); stroke-width: 3px; }
 .plotbox svg text.lab { fill: var(--ink-2); font-weight: 500; }
 .plotbox svg text.badge-t { fill: var(--panel); stroke: none; font: 600 10px var(--f-display); }
@@ -115,3 +116,25 @@ table.data tbody tr:hover, table.data tr.hl { background: var(--accent-soft); }
   .ctl.grow { flex-basis: 100%; }
   .fig .v { font-size: 1.25rem; }
 }
+
+/* across-experiment section */
+h3 { font-family: var(--f-display); font-weight: 600; font-size: 1.05rem; margin: 0; }
+.sub { display: flex; flex-direction: column; gap: 8px; min-width: 0; border-top: 1px solid var(--line); padding-top: 12px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px 24px; }
+@media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px;
+  padding: 3px 10px 3px 8px; font-size: 13px; cursor: pointer; user-select: none; background: var(--panel); }
+.chip input { margin: 0; accent-color: var(--accent); }
+.chip .cnt { color: var(--muted); font-family: var(--f-mono); font-size: 11.5px; }
+.chip:has(input:not(:checked)) { opacity: 0.55; }
+.tbar { display: inline-block; width: 90px; height: 9px; border-radius: 2px; vertical-align: -1px; margin: 0 6px;
+  background: linear-gradient(90deg, var(--t-lo), var(--t-hi)); }
+/* cycle card under the per-material plot */
+.card { border: 1px solid var(--line); border-radius: 8px; background: var(--canvas-bg); padding: 10px 12px; }
+.card h3 { margin-bottom: 6px; }
+.kvgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 18px; font-size: 13px; }
+.kvgrid div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--track); padding: 2px 0; }
+.kvgrid span:first-child { color: var(--muted); }
+.kvgrid span:last-child { font-family: var(--f-mono); text-align: right; }
+table.data td.dimcell { color: var(--muted); }

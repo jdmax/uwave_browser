@@ -1,17 +1,34 @@
-# Microwave Frequency, Dose and Anneals
+# Dose, Anneals and Microwave Frequency
 
-A static web page on how the DNP microwave (EIO) frequency of three JLab polarized NH₃/ND₃ targets moved with radiation dose
-and anneals: CLAS12 Run Group C (Hall B, 2022–23), g2p/GEp (Hall A, 2012) and SANE (Hall C, 2009). For each material it
-shows the frequency against material dose or date, split by polarization sign, with the anneals marked. It also gives the
-drift with dose between anneals and the step at each anneal for all three experiments.
+A static web page on how polarization and the DNP microwave (EIO) frequency of three JLab polarized NH₃/ND₃ targets
+changed with radiation dose and anneals: CLAS12 Run Group C (Hall B, 2022–23), g2p/GEp (Hall A, 2012) and SANE (Hall C,
+2009). The data are split into **cycles**: one material from one anneal to the next. Each cycle records how its anneal was
+done, how polarization built up and decayed with dose, and how the microwave frequency moved.
 
-The page needs no server-side code. Copy `site/` to any web space, such as `public_html`.
+The page has four parts:
+
+* **By material.** Polarization and the two microwave frequencies (one per polarization sign) against material dose or date,
+  with anneal badges shaded by temperature and the peak of each cycle marked. Clicking a badge or peak zooms to that cycle and
+  shows its numbers.
+* **Across experiments.** Four plots, filtered by material group (NH₃ 5 T, NH₃ 2.5 T, ND₃) and experiment:
+  1. each material's cycle peaks against dose;
+  2. polarization recovery at each anneal, against dose, coloured by anneal temperature and sized by duration;
+  3. the fraction of frequency drift each anneal undid;
+  4. frequency step against polarization recovery, with the frequency drift between anneals alongside.
+
+  Every point opens its cycle.
+* **Cycles.** The sortable cycle table behind the plots.
+* **About the data.** Sources and method.
+
+The page needs no server-side code. It is published with GitHub Pages, and `site/` can also be copied to any web space
+such as `public_html`.
 
 ## Layout
 
 ```
-tools/build.py     the three polarization browsers' site/data -> site/data/uwave.json
-site/              the web page: index.html, app.js, style.css, LICENSE.txt, data/uwave.json (~440 kB)
+tools/build.py                 the three polarization browsers' site/data -> site/data/uwave.json
+site/                          the web page: index.html, app.js, style.css, LICENSE.txt, data/uwave.json (~590 kB)
+.github/workflows/pages.yml    publishes site/ to GitHub Pages on every push to main that changes it
 ```
 
 It has no data of its own. It reads the exported data of the sibling projects:
@@ -33,48 +50,80 @@ Rebuild after any of the three browsers is re-exported. It uses the rgc_browser 
 
 Options: `--rgc`, `--g2p`, `--sane` (project locations, defaults as above), `--out` (default `site/data`).
 It prints the headline numbers and stamps `app.js` / `style.css` in `index.html` with a content hash, so browsers that cached
-an earlier copy fetch the new one.
+an earlier copy fetch the new one. Commit `site/data/uwave.json` with the code: GitHub can't rebuild it, because the inputs
+are local.
 
 ## Publish
 
-Copy the contents of `site/` to a directory in your web space, for example:
+**GitHub Pages.** One-time setup:
+1. Create an empty repository on GitHub (no README or license).
+2. Push this one: `git remote add origin https://github.com/<user>/uwave_browser.git; git push -u origin main`.
+3. In the repository's Settings → Pages → Build and deployment, set Source to **GitHub Actions**.
 
-```
-robocopy site \\<server>\public_html\uwave_browser /MIR
-```
+After that, every push to `main` that changes `site/` redeploys it. The Actions tab shows the runs, and the page is at
+`https://<user>.github.io/uwave_browser/`.
+
+**Other web space.** Copy the contents of `site/`, for example `robocopy site \\<server>\public_html\uwave_browser /MIR`.
 
 The page loads its data with `fetch`, so it must be served over HTTP(S). Opening `index.html` from disk won't work.
 To preview locally: `cd site; ..\..\rgc_browser\.venv\Scripts\python -m http.server 8765`, then open http://127.0.0.1:8765/.
 
 ## Method
 
-* **Readings.** Every NMR event with a microwave frequency. RGC: the event's NMR channel must match the cell in the beam
-  (cell log). g2p and SANE share one EIO between two cups. Each reading goes to the cup whose material was most recently
-  gaining dose (the one in the beam), and the other cup's events are dropped.
+* **Material in the beam.** RGC: the cell in the beam (cell log), events of its NMR channel. g2p and SANE share one EIO and
+  NMR between two cups. Each event goes to the cup whose material was most recently gaining dose (the one in the beam), and
+  the other cup's events are dropped.
 * **Material dose.** RGC: the TGT:PT12:Target_Dose PV (beam current scaled to it before Jul 28, 2022), followed through
   transfers between cells, as in the RGC browser's Anneals table. Materials are named by the oldest fill their contents came
   from. g2p and SANE: each browser's offline `dose_mat`, carried forward between offline points.
-* **Sign.** From the frequency. Above 140.3 GHz (70.2 GHz at 2.5 T) pumps negative polarization. Readings within 15 MHz
-  (7.5 MHz) of the split are dropped as ambiguous. The NMR sign agrees for 99.5–100% of readings with |P| > 5% for every
-  material with polarization data. The rest come just after flips, while the polarization is still reversing.
-* **Glitches.** Readings outside 139.8–140.8 GHz (69.7–70.6 GHz) are dropped.
-* **Drift (`segs`).** For each material, stretch between its anneals and sign: a straight-line fit of frequency against
-  material dose. Kept when the stretch has at least 20 readings (from 30 min after the anneal) spanning more than 0.5 Pe/cm².
-* **Steps (`steps`).** For each anneal and sign with readings in both adjacent stretches: the median of the last 3 h before
-  the anneal against the first 3 h after it, skipping 30 min. `lag_b` / `lag_a` give the gap to those readings in hours.
-* **Plot bins.** Medians in 30 min (RGC) or 10 min (g2p, SANE) bins per sign, for the per-material plot only. All the
-  statistics use the individual readings.
+* **Polarization.** Offline-calibrated, with full coverage:
+  * RGC: `pol_off` (online area × CLAS-note CC; the CLAS-note calibration constants are authoritative).
+  * g2p: online area × the material's `cc_off` (the g2p online CCs give about twice the offline polarization).
+  * SANE: `pol_corr` (online area × Yale gain × the material's offline CC, the 2011 corrected online values).
 
-The frequency is the operators' setting, not a measured optimum. The step at an anneal therefore includes any retuning that
-was done then.
+  |P| > 100% is dropped as a glitch, and 1 h medians with at least 3 events are used.
+* **How anneals were done.**
+  * RGC: liquid argon (87 K) and the logged bath minutes.
+  * g2p: plateau temperature and minutes from the anneal temperature logs, else the anneal table.
+  * SANE: the anneal list's set point (top Pt sensor, or bottom for the bottom cup where given) and goal minutes.
+* **Microwave sign.** From the frequency: above 140.3 GHz (70.2 GHz at 2.5 T) pumps negative polarization. The NMR sign lags it
+  after flips. Readings within 15 MHz (7.5 MHz) of the split, and counter glitches outside 139.8–140.8 GHz (69.7–70.6 GHz),
+  are dropped.
+* **Cycles.** Cut at each anneal of the material; cycle 0 is the fresh material. Each cycle takes its majority field from its
+  frequency readings, because g2p ramped from 2.5 T to 5 T with materials in place. Polarization bins whose nearest frequency
+  reading within 2 h is at the other field are left out. Per cycle:
+  * `peak`: the highest 3-bin running median of |P|, from 30 min after the anneal, with `t_peak` and `d_peak`.
+  * `p_end` and `pslope` (%/Pe/cm²): taken after the peak, following it only while the sign holds and |P| > 30% of the peak.
+    `flip_in` marks a sign flip inside the cycle.
+  * `ratio`: peak / previous cycle's peak.
+  * `step_pos|neg`: the frequency step at the anneal, MHz toward the other sign.
+  * `drift_pos|neg`: the frequency slope against dose during the cycle, MHz per Pe/cm² away from the other sign.
+  * `rec_pos|neg`: the step divided by the previous cycle's drift away (its slope × dose span), when that drift exceeds 5 MHz.
+* **Frequency drift (`segs`).** A straight-line fit of frequency against material dose per cycle and sign: at least 20 readings
+  (from 30 min after the anneal) spanning more than 0.5 Pe/cm².
+* **Frequency steps (`steps`).** The median of the last 3 h of a sign before the anneal against the first 3 h after it
+  (skipping 30 min), in adjacent cycles at the same field. `lag_b` / `lag_a` give the gap to those readings in hours.
+
+Notes:
+* The frequency is the operators' setting, not a measured optimum. The step at an anneal therefore includes any retuning done
+  then.
+* Crews made anneals hotter and longer as dose built up, so anneal temperature and duration partly reflect how damaged the
+  material already was.
+* The CLAS note's CC for RGC ND₃ period D02 (Jul 28 – Aug 1, 2022) is −3.35 against −14.5 online, so that cycle's offline
+  polarization is about four times lower than online.
 
 ## Data format (site/data/uwave.json)
 
-* `exps.<rgc|g2p|sane>`: `name`, `long`, `n_events`, `n_glitch`, `n_ambiguous`, `n_anneals`, and `mats`. Each material has
-  `key`, `type`, `field`, `dose_max`, `n`, `agree` (NMR-sign agreement), `anneals` [{`t`, `dose`, `label`}] and `pts`
-  [[t epoch s, f GHz, material dose Pe/cm², sign (+1 positive / −1 negative), anneals before]].
-* `segs`: {`exp`, `mat`, `seg`, `sign`, `n`, `d0`, `d1`, `slope` (MHz per Pe/cm²)}.
-* `steps`: {`exp`, `mat`, `t`, `n` (anneal number of the material), `sign`, `fb`, `fa` (GHz), `df` (MHz), `dose`, `lag_b`, `lag_a`, `label`}.
+* `exps.<rgc|g2p|sane>`: `name`, `long`, `psrc` (polarization source), `n_events`, `n_freq`, `n_glitch`, `n_ambiguous`,
+  `n_anneals`.
+* `mats`: `exp`, `key`, `type`, `field`, `group`, `dose_max`, `n`, `nf`, `agree` (NMR-sign agreement), and:
+  * `ppts`: [[t, P % signed, dose Pe/cm², events]], 1 h medians;
+  * `fpts`: [[t, f GHz, dose, sign]], 30 min (RGC) or 10 min medians;
+  * `anneals`: [{`t`, `dose`, `T`, `min`, `flip`, `label`, `src`}].
+* `cycles`: {`exp`, `mat`, `group`, `j`, `t0`, `t1`, `T`, `min`, `flip`, `label`, `src`, `d0`, `d1`, `dgain`, `dprev`, `peak`,
+  `t_peak`, `d_peak`, `h_peak`, `p_end`, `pslope`, `psign`, `flip_in`, `ratio`, `step_*`, `drift_*`, `rec_*`}.
+* `segs`: {`exp`, `mat`, `seg` (cycle), `sign`, `n`, `d0`, `d1`, `slope` (MHz per Pe/cm²)}.
+* `steps`: {`exp`, `mat`, `t`, `n` (anneal number), `sign`, `fb`, `fa` (GHz), `df` (MHz), `dose`, `lag_b`, `lag_a`, `label`}.
 * `generated`, and `sources`: the build time of each browser export used.
 
 ## Author

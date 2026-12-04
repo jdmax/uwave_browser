@@ -1,13 +1,16 @@
-"""Microwave frequency vs dose and anneals, from the RGC, g2p and SANE polarization browsers' exported data.
+"""Polarization, microwave frequency, dose and anneals of the RGC, g2p/GEp and SANE polarized targets, by anneal cycle.
 
-Reads each browser's site/data (meta.json + col/*.bin) and, for RGC, its tools/export.py (cell log, material fills and
-the target-dose PV, to follow material dose through cell transfers). Writes site/data/uwave.json:
+Reads each polarization browser's site/data (meta.json + col/*.bin) and, for RGC, its tools/export.py (cell log, material
+fills and the target-dose PV, to follow material dose through cell transfers). Writes site/data/uwave.json:
 
-    exps    per experiment: materials, each with 30 min (RGC) or 10 min (g2p, SANE) median bins per polarization sign
-            [t, f GHz, material dose Pe/cm2, sign, anneals so far] and its anneals [t, dose, label]
-    segs    per material, stretch between anneals and sign: straight-line slope of f against material dose (MHz per Pe/cm2)
-    steps   per anneal and sign: median f in the last 3 h of that sign before the anneal and the first 3 h after (skipping
-            30 min), from the adjacent stretches
+    exps     per experiment: counts
+    mats     per material: polarization (1 h bins) and frequency (30 min / 10 min bins) against time and material dose,
+             and its anneals with how they were done (temperature, minutes, flip)
+    cycles   one row per material and stretch between anneals ("cycle"): the anneal that started it, dose, polarization
+             (peak, hours to peak, end, slope with dose after the peak, peak / previous peak) and frequency (step at the start,
+             drift during it, recovery fraction)
+    segs     frequency drift: straight-line slope of f against material dose per cycle and sign
+    steps    frequency step at an anneal: last 3 h of a sign before against the first 3 h after (skipping 30 min)
 
 Run with the rgc_browser venv (numpy, tzdata):  ..\\rgc_browser\\.venv\\Scripts\\python tools\\build.py
 """
@@ -29,8 +32,10 @@ ROOT = os.path.dirname(PROJ)
 H = 3600
 NAMES = {"rgc": "RGC", "g2p": "g2p / GEp", "sane": "SANE"}
 LONG = {"rgc": "CLAS12 Run Group C, Hall B, 2022–23", "g2p": "g2p and GEp, Hall A, 2012", "sane": "SANE, Hall C, 2009"}
-POL_MIN = {"rgc": 0.05, "g2p": 5, "sane": 5}     # |P| above which the NMR sign decides (RGC stores fractions, the others %)
-BIN = {"rgc": 1800, "g2p": 600, "sane": 600}
+PSRC = {"rgc": "online area × offline CC (CLAS-note calibration), the RGC browser's pol_off",
+        "g2p": "online area × the material's offline CC (the g2p online CCs are about twice too large)",
+        "sane": "online area × Yale gain × the material's offline CC (the 2011 corrected online polarization), the SANE browser's pol_corr"}
+FBIN = {"rgc": 1800, "g2p": 600, "sane": 600}
 U8 = ("cup", "kind", "mat", "pos", "sp", "lab", "ch")
 
 
@@ -43,8 +48,17 @@ def meta(site):
     return json.load(open(os.path.join(site, "data", "meta.json"), encoding="utf-8"))
 
 
-def rgc(proj):
-    """RGC: one cell in the beam at a time (cell log stays). Material = the oldest fill the cell's contents came from."""
+def fnum(s):
+    m = re.search(r"[\d.]+", str(s or ""))
+    return float(m.group()) if m else None
+
+
+# ---------------------------------------------------------------------------------------------------------- loaders
+# Each returns events (t, f GHz or nan, P % signed or nan, material key, material dose Pe/cm2), the anneals
+# [{t, mats, T, min, flip, label}] and material info {key: {type, field}}.
+
+def load_rgc(proj):
+    """RGC: one cell in the beam at a time (cell log stays). Material = the oldest fill its contents came from."""
     sys.path.insert(0, os.path.join(proj, "tools"))
     import export as E
     db = sqlite3.connect(os.path.join(proj, "db", "rgc.sqlite"))
@@ -73,35 +87,38 @@ def rgc(proj):
 
     site = os.path.join(proj, "site")
     m = meta(site)
-    t, sp, f, pol = col(site, "t"), col(site, "sp"), col(site, "uwave_freq"), col(site, "pol")
+    t, sp, f, pol = col(site, "t"), col(site, "sp"), col(site, "uwave_freq"), col(site, "pol_off")
     name = lambda fid: (lambda r: f'{r["material"]} (cell {r["cell"]})')(fills[chain(fid)[-1]])
-    typ = {}
-    rows = []
+    info, parts = {}, []
     for s in sorted((s for s in cl if s.get("_fill") is not None), key=lambda s: s["t"]):
-        sel = np.nonzero((t >= s["t"]) & (t < s["t_end"]) & (sp == (0 if s["type"] == "NH3" else 1)) & np.isfinite(f))[0]
+        sel = np.nonzero((t >= s["t"]) & (t < s["t_end"]) & (sp == (0 if s["type"] == "NH3" else 1)))[0]
         if not len(sel):
             continue
         fid = s["_fill"]
-        mine = set(chain(fid))
-        a_t = sorted(a["t"] for a in m["anneals"] if a["fill"] in mine)
-        dd = dose(fid, s["t"]) + np.interp(t[sel], tt, cum) - D(s["t"])
         key = name(fid)
-        typ[key] = s["type"]
-        for i, di in zip(sel, dd):
-            rows.append((t[i], float(f[i]), float(pol[i]), key, float(di), int(np.searchsorted(a_t, t[i], "right"))))
-    ann = [{"t": a["t"], "mats": [name(a["fill"])],
-            "label": f'{a["bath_min"]} min in liquid argon' if a["bath_min"] else "liquid argon, time not recorded"}
+        info[key] = {"type": s["type"], "field": 5.0}
+        dd = dose(fid, s["t"]) + np.interp(t[sel], tt, cum) - D(s["t"])
+        parts.append((t[sel], f[sel].astype(float), pol[sel].astype(float) * 100, np.full(len(sel), key, object), dd))
+    ev = tuple(np.concatenate([p[k] for p in parts]) for k in range(5))
+    ann = [{"t": a["t"], "mats": [name(a["fill"])], "T": 87.0, "min": a["bath_min"], "flip": bool(a.get("flip")),
+            "label": (f'{a["bath_min"]} min' if a["bath_min"] else "time not recorded") + " in liquid argon (87 K)"}
            for a in m["anneals"] if a["fill"] is not None]
-    return rows, ann, typ
+    return ev, ann, info
 
 
-def two_cup(site):
+def load_two_cup(site, exp):
     """g2p, SANE: two cups share one EIO. A reading belongs to the cup whose material was most recently gaining dose
     (the one in the beam); the other cup's events are dropped."""
     m = meta(site)
     t, kind, mat = col(site, "t"), col(site, "kind"), col(site, "mat")
-    f, pol, dm = col(site, "uwave_freq"), col(site, "pol"), col(site, "dose_mat").astype(float)
+    f, dm = col(site, "uwave_freq").astype(float), col(site, "dose_mat").astype(float)
     mats = {x["id"]: x for x in m["materials"]}
+    if exp == "g2p":
+        area = col(site, "area").astype(float)
+        cc = np.array([np.nan] + [mats[i]["cc_off"] if i in mats and mats[i].get("cc_off") else np.nan for i in range(1, 256)])
+        P = area * cc[mat]
+    else:
+        P = col(site, "pol_corr").astype(float)
     at = lambda a: a.get("t1") or a["t"]
     dose_ff, beam_t = {}, {}
     for mid in mats:
@@ -125,85 +142,192 @@ def two_cup(site):
         return best
 
     label = lambda x: f'{mats[x].get("desc") or mats[x].get("bottle")} ({mats[x]["cup"]} cup, material {x})'
-    rows = []
-    for i in np.nonzero((kind == 0) & np.isfinite(f) & (f > 1) & (mat > 0))[0]:
+    span = {x: (mats[x].get("t0", 0) - 86400, (mats[x].get("t1") or 1e12) + 86400) for x in dose_ff}
+    keep, dose = [], []
+    for i in np.nonzero((kind == 0) & (mat > 0))[0]:
         mid, ti = int(mat[i]), t[i]
-        pair = [x for x in dose_ff if mats[x].get("t0", 0) - 86400 <= ti <= (mats[x].get("t1") or 1e12) + 86400]
-        a = active(ti, pair)
+        if mid not in dose_ff:
+            continue
+        a = active(ti, [x for x in dose_ff if span[x][0] <= ti <= span[x][1]])
         if a is not None and a != mid:
             continue
+        keep.append(i)
         tm, dfill = dose_ff[mid]
-        na = sum(1 for an in m["anneals"] if mid in (an.get("materials") or []) and at(an) < ti)
-        rows.append((ti, float(f[i]), float(pol[i]), label(mid), float(np.interp(ti, tm, dfill)), na))
+        dose.append(float(np.interp(ti, tm, dfill)))
+    keep = np.array(keep)
+    ev = (t[keep], np.where(f[keep] > 1, f[keep], np.nan), P[keep], np.array([label(int(x)) for x in mat[keep]], object), np.array(dose))
+    info = {}
+    for x in mats:
+        fld = 5.0
+        if exp == "g2p":
+            cfg = next((c for c in m["configs"] if c.get("name") == mats[x].get("config_name")), {})
+            fld = 2.5 if "2.5" in str(cfg.get("name") or cfg.get("field") or "") else 5.0
+        info[label(x)] = {"type": "NH3", "field": fld}
     ann = []
     for an in m["anneals"]:
-        if not an.get("materials"):
-            continue
-        temp = an.get("temp1") or (f'{an["top_pt"]:g} K' if an.get("top_pt") else None)
-        dur = an.get("duration") or (f'{an["goal_min"]:g} min' if an.get("goal_min") else None)
-        lab = ", ".join(x for x in (temp and temp.replace("K", " K").replace("  ", " "), dur and re.sub(r"(\d)m$", r"\1 min", dur)) if x)
-        ann.append({"t": at(an), "mats": [label(x) for x in an["materials"] if x in mats], "label": lab or "no record"})
-    return rows, ann, {}
+        for x in an.get("materials") or []:
+            if x not in mats:
+                continue
+            bot = mats[x]["cup"] == "bot"
+            if exp == "g2p":
+                T = an.get("plat_bot" if bot else "plat_top") or fnum(an.get("temp2" if bot else "temp1")) or fnum(an.get("temp1"))
+                mn = an.get("plat_min_bot" if bot else "plat_min_top") or fnum(an.get("duration"))
+                src = "temperature log" if an.get("plat_top") else "anneal table" if an.get("temp1") else None
+            else:
+                T = (an.get("bot_pt") if bot else None) or an.get("top_pt")
+                mn = an.get("goal_min")
+                src = "anneal list (set point and goal time)"
+            lab = ", ".join(s for s in (f"{T:g} K" if T else None, f"{mn:g} min" if mn else None) if s) or "no record"
+            ann.append({"t": at(an), "mats": [label(x)], "T": T, "min": mn, "flip": None, "label": lab, "src": src if T else None})
+    return ev, ann, info
 
 
-def analyse(exp, rows, ann, typ):
-    t, f, pol, key, dose, na = (np.array([r[k] for r in rows]) for k in range(6))
+# ---------------------------------------------------------------------------------------------------------- analysis
+def bins(t, y, d, width, minn=2):
+    """Median y and dose in fixed time bins: [[t, y, dose, n], ...]."""
+    if not len(t):
+        return []
+    b = np.floor(t / width).astype(np.int64)
+    o = np.argsort(b, kind="stable")
+    b, t, y, d = b[o], t[o], y[o], d[o]
+    cut = np.nonzero(np.diff(b))[0] + 1
+    out = []
+    for tt, yy, dd in zip(np.split(t, cut), np.split(y, cut), np.split(d, cut)):
+        if len(tt) >= minn:
+            out.append([float(np.median(tt)), float(np.median(yy)), float(np.median(dd)), len(tt)])
+    return out
+
+
+def analyse(exp, ev, ann, info):
+    t, f, P, key, dose = ev
+    o = np.argsort(t, kind="stable")
+    t, f, P, key, dose = t[o], f[o], P[o], key[o], dose[o]
+    hasf = np.isfinite(f)
     hi = f > 100
-    good = np.where(hi, (f > 139.8) & (f < 140.8), (f > 69.7) & (f < 70.6))
-    # The frequency says which sign is being pumped; the NMR sign lags it for hours after a flip. So the branch decides.
-    # Readings within 15 MHz (7.5 MHz at 2.5 T) of the split are ambiguous and left out.
+    goodf = hasf & np.where(hi, (f > 139.8) & (f < 140.8), (f > 69.7) & (f < 70.6))
     split = np.where(hi, 140.3, 70.2)
-    branch = sign = np.where(f > split, -1, 1)
-    n_glitch = int((~good).sum())
-    n_amb = int((good & (np.abs(f - split) < np.where(hi, 0.015, 0.0075))).sum())
-    good &= np.abs(f - split) >= np.where(hi, 0.015, 0.0075)
-    agree = {}
-    t, f, key, dose, na, sign, hi, branch, pol = (a[good] for a in (t, f, key, dose, na, sign, hi, branch, pol))
-    mats, segs, steps = [], [], []
+    sign = np.where(f > split, -1, 1)            # the frequency decides which sign is pumped; the NMR sign lags it
+    amb = goodf & (np.abs(f - split) < np.where(hi, 0.015, 0.0075))
+    n_glitch, n_amb = int((hasf & ~goodf).sum()), int(amb.sum())
+    goodf &= ~amb
+    goodP = np.isfinite(P) & (np.abs(P) <= 100)
+    mats, segs, steps, cycles = [], [], [], []
     for k in sorted(set(key), key=lambda k: t[key == k].min()):
         s = key == k
-        if s.sum() < 50:
+        sf, sp = s & goodf, s & goodP
+        if sf.sum() < 50 and sp.sum() < 50:
             continue
-        ok = s & np.isfinite(pol) & (np.abs(pol) > POL_MIN[exp])
-        agree[k] = float(((pol[ok] < 0) == (branch[ok] < 0)).mean()) if ok.any() else None
-        at = sorted(set(a["t"] for a in ann if k in a["mats"]))
-        alab = {a["t"]: a["label"] for a in ann if k in a["mats"]}
-        edges = [-np.inf] + at + [np.inf]
-        pts = []
+        inf = info.get(k, {"type": "NH3", "field": 5.0})
+        field = 2.5 if (sf.any() and hi[sf].mean() < 0.5) else inf["field"]
+        group = "ND3" if inf["type"] == "ND3" else "NH3 2.5 T" if field == 2.5 else "NH3 5 T"
+        an = sorted((a for a in ann if k in a["mats"]), key=lambda a: a["t"])
+        seen = set()
+        an = [a for a in an if not (a["t"] in seen or seen.add(a["t"]))]
+        at = [a["t"] for a in an]
+        Dk = lambda ts: float(np.interp(ts, t[s], dose[s]))
+        ok = sp & sf & (np.abs(P) > 5)
+        agree = float(((P[ok] < 0) == (sign[ok] < 0)).mean()) if ok.sum() > 20 else None
+        # plot bins
+        fpts = []
         for sg in (1, -1):
-            ss = np.nonzero(s & (sign == sg))[0]
-            b = np.floor(t[ss] / BIN[exp]).astype(np.int64)
-            for ub in np.unique(b):
-                j = ss[b == ub]
-                if len(j) >= 2:
-                    pts.append([round(float(np.median(t[j]))), round(float(np.median(f[j])), 4),
-                                round(float(np.median(dose[j])), 3), sg, int(np.median(na[j]))])
-        pts.sort()
-        mats.append({"key": k, "type": typ.get(k, "NH3"), "field": "5 T" if hi[s].mean() > 0.5 else "2.5 T",
-                     "dose_max": round(float(dose[s].max()), 2), "n": int(s.sum()), "agree": agree[k], "pts": pts,
-                     "anneals": [{"t": ta, "dose": round(float(np.interp(ta, t[s], dose[s])), 3), "label": alab[ta]} for ta in at]})
+            ss = sf & (sign == sg)
+            fpts += [[round(b[0]), round(b[1], 4), round(b[2], 3), sg] for b in bins(t[ss], f[ss], dose[ss], FBIN[exp])]
+        fpts.sort()
+        ppts = [[round(b[0]), round(b[1], 1), round(b[2], 3), b[3]] for b in bins(t[sp], P[sp], dose[sp], H, 3)]
+        tf, hf = t[sf], hi[sf]
+
+        def field_at(ts):   # True = 5 T, False = 2.5 T, None = no frequency reading within 2 h
+            if not len(tf):
+                return None
+            i = int(np.clip(np.searchsorted(tf, ts), 1, len(tf) - 1))
+            i = i if abs(tf[i] - ts) < abs(tf[i - 1] - ts) else i - 1
+            return bool(hf[i]) if abs(tf[i] - ts) < 2 * H else None
+        mats.append({"exp": exp, "key": k, "type": inf["type"], "field": field, "group": group,
+                     "dose_max": round(float(dose[s].max()), 2), "n": int(s.sum()), "nf": int(sf.sum()), "agree": agree,
+                     "fpts": fpts, "ppts": ppts,
+                     "anneals": [{"t": a["t"], "dose": round(Dk(a["t"]), 3), "T": a["T"], "min": a["min"], "flip": a["flip"],
+                                  "label": a["label"], "src": a.get("src")} for a in an]})
+        edges = [-np.inf] + at + [np.inf]     # the 30 min skip after edges[j] only matters after a real anneal
+        # frequency drift per cycle and sign, and steps at anneals
+        seg_of, step_of = {}, {}
         for j in range(len(edges) - 1):
             for sg in (1, -1):
-                ss = s & (sign == sg) & (t > edges[j] + 0.5 * H) & (t < edges[j + 1])
+                ss = sf & (sign == sg) & (t > edges[j] + 0.5 * H) & (t < edges[j + 1])
                 if ss.sum() < 20 or len(set(hi[ss])) > 1 or np.ptp(dose[ss]) <= 0.5:
                     continue
-                segs.append({"exp": exp, "mat": k, "seg": j, "sign": sg, "n": int(ss.sum()), "d0": round(float(dose[ss].min()), 2),
-                             "d1": round(float(dose[ss].max()), 2), "slope": round(float(np.polyfit(dose[ss], f[ss], 1)[0] * 1e3), 2)})
+                x = {"exp": exp, "mat": k, "seg": j, "sign": sg, "n": int(ss.sum()), "d0": round(float(dose[ss].min()), 2),
+                     "d1": round(float(dose[ss].max()), 2), "slope": round(float(np.polyfit(dose[ss], f[ss], 1)[0] * 1e3), 2)}
+                segs.append(x)
+                seg_of[(j, sg)] = x
         for j, ta in enumerate(at):
             for sg in (1, -1):
-                b = s & (sign == sg) & (t > edges[j] + 0.5 * H) & (t < ta)
-                af = s & (sign == sg) & (t > ta + 0.5 * H) & (t < edges[j + 2])
+                b = sf & (sign == sg) & (t > edges[j] + 0.5 * H) & (t < ta)
+                af = sf & (sign == sg) & (t > ta + 0.5 * H) & (t < edges[j + 2])
                 if b.sum() < 5 or af.sum() < 5:
                     continue
                 bb, aa = b & (t > t[b].max() - 3 * H), af & (t < t[af].min() + 3 * H)
                 if hi[bb].mean() != hi[aa].mean():
                     continue
                 fb, fa = float(np.median(f[bb])), float(np.median(f[aa]))
-                steps.append({"exp": exp, "mat": k, "t": ta, "sign": sg, "n": j + 1, "fb": round(fb, 4), "fa": round(fa, 4),
-                              "df": round((fa - fb) * 1e3, 1), "dose": round(float(np.interp(ta, t[s], dose[s])), 2),
-                              "lag_b": round((ta - t[b].max()) / H, 1), "lag_a": round((t[af].min() - ta) / H, 1), "label": alab[ta]})
-    return {"name": NAMES[exp], "long": LONG[exp], "n_events": int(len(t)), "n_glitch": n_glitch, "n_ambiguous": n_amb, "n_anneals": len(ann),
-            "mats": mats}, segs, steps
+                x = {"exp": exp, "mat": k, "t": ta, "sign": sg, "n": j + 1, "fb": round(fb, 4), "fa": round(fa, 4),
+                     "df": round((fa - fb) * 1e3, 1), "dose": round(Dk(ta), 2),
+                     "lag_b": round((ta - t[b].max()) / H, 1), "lag_a": round((t[af].min() - ta) / H, 1), "label": an[j]["label"]}
+                steps.append(x)
+                step_of[(j + 1, sg)] = x
+        # cycles
+        prev_peak = None
+        for j in range(len(edges) - 1):
+            c0, c1 = edges[j], edges[j + 1]
+            a = an[j - 1] if j else None
+            # the field can change within a material's life (g2p ramped from 2.5 T to 5 T with materials still in place):
+            # the cycle takes its majority field, and polarization bins whose nearest frequency reading (within 2 h) is at the
+            # other field are left out of the cycle's numbers
+            cf = sf & (t > c0) & (t < c1)
+            chi = bool(hi[cf].mean() >= 0.5) if cf.any() else field == 5.0
+            cgroup = "ND3" if inf["type"] == "ND3" else "NH3 5 T" if chi else "NH3 2.5 T"
+            pb = [b for b in ppts if c0 + 0.5 * H < b[0] < c1 and field_at(b[0]) in (None, chi)]
+            cy = {"exp": exp, "mat": k, "group": cgroup, "j": j, "t0": round(float(c0 if j else t[s].min())), "t1": round(float(c1 if j < len(at) else t[s].max())),
+                  "T": a and a["T"], "min": a and a["min"], "flip": a and a["flip"], "label": a and a["label"], "src": a and a.get("src"),
+                  "d0": round(Dk(c0 if j else t[s].min()), 2), "d1": round(Dk(min(c1, t[s].max())), 2)}
+            cy["dgain"] = round(cy["d1"] - cy["d0"], 2)
+            cy["dprev"] = cycles[-1]["dgain"] if j and cycles and cycles[-1]["mat"] == k else None
+            if len(pb) >= 3:
+                y = np.abs(np.array([b[1] for b in pb]))
+                ys = np.array([np.median(y[max(0, i - 1):i + 2]) for i in range(len(y))])   # 3-bin running median
+                ip = int(np.argmax(ys))
+                sg_n = np.sign([b[1] for b in pb])
+                # after the peak, follow it only while the sign holds and |P| stays above 30% of the peak: a flip inside the
+                # cycle (polarization reversing through zero) is not decay with dose
+                psg, stop = np.sign(pb[ip][1]), len(pb)
+                for i in range(ip, len(pb)):
+                    if np.sign(pb[i][1]) != psg or abs(pb[i][1]) < 0.3 * ys[ip]:
+                        stop = i
+                        break
+                after = pb[ip:stop]
+                cy.update({"peak": round(float(ys[ip]), 1), "h_peak": round((pb[ip][0] - (c0 if j else pb[0][0])) / H, 1),
+                           "t_peak": round(pb[ip][0]), "d_peak": round(pb[ip][2], 2), "p_end": round(float(np.median(np.abs([b[1] for b in after[-3:]]))), 1),
+                           "psign": int(psg), "flip_in": stop < len(pb), "nbins": len(pb)})
+                da = np.array([b[2] for b in after])
+                if len(after) >= 6 and np.ptp(da) > 0.5:
+                    cy["pslope"] = round(float(np.polyfit(da, np.abs([b[1] for b in after]), 1)[0]), 2)
+                if prev_peak:
+                    cy["ratio"] = round(cy["peak"] / prev_peak, 3)
+                prev_peak = cy["peak"]
+            else:
+                prev_peak = None
+            for sg, nm in ((1, "pos"), (-1, "neg")):
+                st, sd, sdp = step_of.get((j, sg)), seg_of.get((j, sg)), seg_of.get((j - 1, sg))
+                if sd:
+                    cy[f"drift_{nm}"] = round(-sd["slope"] * sg, 2)        # MHz per Pe/cm2 away from the other sign
+                if st:
+                    cy[f"step_{nm}"] = round(st["df"] * sg, 1)             # MHz toward the other sign
+                    if sdp:
+                        away = -sdp["slope"] * sg * (sdp["d1"] - sdp["d0"])
+                        if away > 5:
+                            cy[f"rec_{nm}"] = round(cy[f"step_{nm}"] / away, 2)
+            cycles.append(cy)
+    return {"name": NAMES[exp], "long": LONG[exp], "psrc": PSRC[exp], "n_events": int(len(t)), "n_freq": int(goodf.sum()),
+            "n_glitch": n_glitch, "n_ambiguous": n_amb, "n_anneals": len({a["t"] for a in ann})}, mats, segs, steps, cycles
 
 
 def stamp_assets(site):
@@ -225,25 +349,35 @@ def main():
     ap.add_argument("--sane", default=os.path.join(ROOT, "sane_browser", "sane_browser"))
     ap.add_argument("--out", default=os.path.join(PROJ, "site", "data"))
     a = ap.parse_args()
-    src = {"rgc": rgc(a.rgc), "g2p": two_cup(os.path.join(a.g2p, "site")), "sane": two_cup(os.path.join(a.sane, "site"))}
-    out = {"generated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "exps": {}, "segs": [], "steps": [],
+    src = {"rgc": load_rgc(a.rgc), "g2p": load_two_cup(os.path.join(a.g2p, "site"), "g2p"),
+           "sane": load_two_cup(os.path.join(a.sane, "site"), "sane")}
+    out = {"generated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "exps": {}, "mats": [], "cycles": [],
+           "segs": [], "steps": [],
            "sources": {k: meta(os.path.join(p, "site"))["generated"] for k, p in (("rgc", a.rgc), ("g2p", a.g2p), ("sane", a.sane))}}
-    for exp, (rows, ann, typ) in src.items():
-        e, segs, steps = analyse(exp, rows, ann, typ)
+    for exp, (ev, ann, info) in src.items():
+        e, mats, segs, steps, cycles = analyse(exp, ev, ann, info)
         out["exps"][exp] = e
-        out["segs"] += segs
-        out["steps"] += steps
-        print(f"{exp}: {e['n_events']} events, {len(e['mats'])} materials, {e['n_anneals']} anneals, "
-              f"{len(segs)} stretches, {len(steps)} anneal steps, {e['n_glitch']} glitches and {e['n_ambiguous']} ambiguous dropped")
+        for k, v in (("mats", mats), ("segs", segs), ("steps", steps), ("cycles", cycles)):
+            out[k] += v
+        print(f"{exp}: {e['n_events']} events ({e['n_freq']} with frequency), {len(mats)} materials, {e['n_anneals']} anneals, "
+              f"{len(cycles)} cycles ({sum('peak' in c for c in cycles)} with a polarization peak), {len(steps)} frequency steps; "
+              f"dropped {e['n_glitch']} glitches, {e['n_ambiguous']} ambiguous")
     for sg, nm in ((1, "positive"), (-1, "negative")):
         sl = np.array([x["slope"] for x in out["segs"] if x["sign"] == sg])
         df = np.array([x["df"] for x in out["steps"] if x["sign"] == sg])
-        print(f"{nm}: slope median {np.median(sl):+.1f} MHz per Pe/cm2, outward in {int((sl * sg < 0).sum())}/{len(sl)}; "
-              f"anneal step median {np.median(df):+.1f} MHz, toward the other sign in {int((df * sg > 5).sum())}/{len(df)}")
+        print(f"{nm}: frequency drift median {np.median(sl):+.1f} MHz per Pe/cm2, outward in {int((sl * sg < 0).sum())}/{len(sl)}; "
+              f"step at anneal median {np.median(df):+.1f} MHz, toward the other sign in {int((df * sg > 5).sum())}/{len(df)}")
+    for g in ("NH3 5 T", "NH3 2.5 T", "ND3"):
+        cs = [c for c in out["cycles"] if c["group"] == g]
+        r = np.array([c["ratio"] for c in cs if "ratio" in c])
+        ps = np.array([c["pslope"] for c in cs if "pslope" in c])
+        print(f"{g}: {len(cs)} cycles; peak / previous peak median {np.median(r) if len(r) else float('nan'):.2f} "
+              f"(higher in {int((r > 1).sum())}/{len(r)}); P after the peak falls with dose in {int((ps < 0).sum())}/{len(ps)} cycles")
     os.makedirs(a.out, exist_ok=True)
-    with open(os.path.join(a.out, "uwave.json"), "w", encoding="utf-8") as fh:
+    path = os.path.join(a.out, "uwave.json")
+    with open(path, "w", encoding="utf-8") as fh:
         json.dump(out, fh, separators=(",", ":"), allow_nan=False)
-    print(f"wrote {os.path.join(a.out, 'uwave.json')} ({os.path.getsize(os.path.join(a.out, 'uwave.json')) / 1e3:.0f} kB)")
+    print(f"wrote {path} ({os.path.getsize(path) / 1e3:.0f} kB)")
     stamp_assets(os.path.dirname(os.path.abspath(a.out)))
 
 
