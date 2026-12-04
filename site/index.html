@@ -127,6 +127,33 @@
       <p><b>Known oddities.</b> The CLAS note's calibration constant for RGC ND<sub>3</sub> period D02 (Jul 28 – Aug 1, 2022) is −3.35,
         against −14.5 online, so that cycle's offline polarization is about four times lower than online. g2p material 20 has no offline
         dose. Hours are not a useful measure of time to peak, because cycles include stretches out of the beam.</p>
+      <p><b>Comparison with earlier work.</b> McKee [1] reports how the UVa ammonia targets behaved in six SLAC and JLab
+        electron-beam experiments from 1993 to 2002, mostly using ND<sub>3</sub> in JLab's Gen01, at 5 T and 1 K. Dose there is in
+        10<sup>15</sup> e<sup>−</sup>/cm², the same unit as Pe/cm² here. Most of its observations hold here:</p>
+      <ul>
+        <li><i>ND<sub>3</sub> improves with dose.</i> In [1], ND<sub>3</sub> started near 27% and passed 40% after about
+          50 Pe/cm². RGC's ND<sub>3</sub> (cell 15-7) rose from 24% to about 50% at 35–55 Pe/cm². After its last anneal, at
+          58 Pe/cm², it reached only 34%.</li>
+        <li><i>Frequency drift.</i> For ND<sub>3</sub>, [1] has the positive-sign frequency falling roughly linearly, by about
+          75 MHz over 6 Pe/cm² (about −12 MHz per Pe/cm²). The negative-sign frequency rises by 125 MHz over 8 Pe/cm², with
+          75–100 MHz of that in the first 2 Pe/cm². Each frequency moves one way from the start of a cycle until the next
+          anneal, and the two move apart with dose. Here the median positive-sign drift is −13 MHz per Pe/cm² for both
+          ND<sub>3</sub> and NH<sub>3</sub>. The negative-sign frequency also rises fastest early in a cycle: for ND<sub>3</sub>,
+          about +30 MHz per Pe/cm² in the first 2 Pe/cm² and +10 MHz per Pe/cm² after. The straight-line fits on this page
+          therefore understate the early negative-sign drift. At the start of a cycle, RGC ND<sub>3</sub> ran near 140.21 and
+          140.41 GHz, close to the 140.175 and 140.400 GHz in [1].</li>
+        <li><i>Anneals.</i> [1] found ND<sub>3</sub> annealed best at 95 K for 60 min, 8 K above its 87 K irradiation
+          temperature. The temperature was raised in 5 K steps, up to 115 K, once polarization stopped coming back to its
+          previous maximum after about 15 anneals. RGC annealed at 87 K in liquid argon for 10–60 min and still recovered about
+          the previous peak (median ×1.01 over 11 anneals) until the last anneal.</li>
+        <li><i>Decay rate with dose.</i> In [1], the NH<sub>3</sub> decay rate roughly doubles within 20 Pe/cm², while the
+          ND<sub>3</sub> rate barely changes up to 100 Pe/cm². Here, the NH<sub>3</sub> 5 T decay after the peak, as a fraction
+          of the peak, also roughly doubles: about 5% per Pe/cm² below 5 Pe/cm², and 8–11% per Pe/cm² above. RGC's
+          ND<sub>3</sub> differs from [1]: about 3–7% per Pe/cm² below 25 Pe/cm², then 11–18% per Pe/cm² at 30–55 Pe/cm². It
+          is a single material, annealed cooler than [1] recommends, so this may not hold in general.</li>
+      </ul>
+      <p>[1] P.M. McKee, “Observations of radiation damage and recovery in ammonia targets,” <i>Nucl. Instrum. Methods
+        Phys. Res. A</i> 526 (2004) 60–64, <a href="https://doi.org/10.1016/j.nima.2004.03.151">doi:10.1016/j.nima.2004.03.151</a>.</p>
       <p><b>Rebuild.</b> <code>tools/build.py</code> reads the three browsers' <code>site/data</code> and writes
         <code>data/uwave.json</code>. See the README.</p>
     </div>
