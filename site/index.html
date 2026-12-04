@@ -127,9 +127,11 @@
       <p><b>Known oddities.</b> The CLAS note's calibration constant for RGC ND<sub>3</sub> period D02 (Jul 28 – Aug 1, 2022) is −3.35,
         against −14.5 online, so that cycle's offline polarization is about four times lower than online. g2p material 20 has no offline
         dose. Hours are not a useful measure of time to peak, because cycles include stretches out of the beam.</p>
-      <p><b>Comparison with earlier work.</b> McKee [1] reports how the UVa ammonia targets behaved in six SLAC and JLab
-        electron-beam experiments from 1993 to 2002, mostly using ND<sub>3</sub> in JLab's Gen01, at 5 T and 1 K. Dose there is in
-        10<sup>15</sup> e<sup>−</sup>/cm², the same unit as Pe/cm² here. Most of its observations hold here:</p>
+      <p><b>Comparison with earlier work.</b> That polarization in irradiated ammonia falls with dose and comes back with an
+        anneal, many times over, is established: Crabb and Meyer [2] review it. McKee [1] reports how the UVa ammonia targets
+        behaved in six SLAC and JLab electron-beam experiments from 1993 to 2002, mostly using ND<sub>3</sub> in JLab's Gen01, at
+        5 T and 1 K. Dose there is in 10<sup>15</sup> e<sup>−</sup>/cm², the same unit as Pe/cm² here. Most of their observations
+        hold here:</p>
       <ul>
         <li><i>ND<sub>3</sub> improves with dose.</i> In [1], ND<sub>3</sub> started near 27% and passed 40% after about
           50 Pe/cm². RGC's ND<sub>3</sub> (cell 15-7) rose from 24% to about 50% at 35–55 Pe/cm². After its last anneal, at
@@ -145,15 +147,25 @@
         <li><i>Anneals.</i> [1] found ND<sub>3</sub> annealed best at 95 K for 60 min, 8 K above its 87 K irradiation
           temperature. The temperature was raised in 5 K steps, up to 115 K, once polarization stopped coming back to its
           previous maximum after about 15 anneals. RGC annealed at 87 K in liquid argon for 10–60 min and still recovered about
-          the previous peak (median ×1.01 over 11 anneals) until the last anneal.</li>
+          the previous peak (median ×1.01 over 11 anneals) until the last anneal. For NH<sub>3</sub>, [2] reports a complete
+          recovery at about 77 K that can be repeated many times; here NH<sub>3</sub> peaks also come back to about the previous
+          one, after anneals at 70–110 K.</li>
+        <li><i>Decay dose.</i> [2] gives the dose that reduces polarization to 1/e: 7 and 17.5 Pe/cm² for NH<sub>3</sub>, which
+          shows two distinct regions of decay, and 13 (positive) and 26 (negative) Pe/cm² for ND<sub>3</sub>. Estimated here as the
+          peak divided by the decay slope after it, NH<sub>3</sub> 5 T gives a median 16 (positive) and 12 (negative) Pe/cm². RGC
+          ND<sub>3</sub> gives 9 Pe/cm² positive (6 cycles) and 21 negative (2 cycles), so its negative polarization also decays
+          more slowly. [2] also reads the shift of ND<sub>3</sub>'s best frequency with dose as a sign that its DNP process
+          changes as new radicals form.</li>
         <li><i>Decay rate with dose.</i> In [1], the NH<sub>3</sub> decay rate roughly doubles within 20 Pe/cm², while the
           ND<sub>3</sub> rate barely changes up to 100 Pe/cm². Here, the NH<sub>3</sub> 5 T decay after the peak, as a fraction
           of the peak, also roughly doubles: about 5% per Pe/cm² below 5 Pe/cm², and 8–11% per Pe/cm² above. RGC's
           ND<sub>3</sub> differs from [1]: about 3–7% per Pe/cm² below 25 Pe/cm², then 11–18% per Pe/cm² at 30–55 Pe/cm². It
           is a single material, annealed cooler than [1] recommends, so this may not hold in general.</li>
       </ul>
-      <p>[1] P.M. McKee, “Observations of radiation damage and recovery in ammonia targets,” <i>Nucl. Instrum. Methods
-        Phys. Res. A</i> 526 (2004) 60–64, <a href="https://doi.org/10.1016/j.nima.2004.03.151">doi:10.1016/j.nima.2004.03.151</a>.</p>
+      <p id="refs">[1] P.M. McKee, “Observations of radiation damage and recovery in ammonia targets,” <i>Nucl. Instrum. Methods
+        Phys. Res. A</i> 526 (2004) 60–64, <a href="https://doi.org/10.1016/j.nima.2004.03.151">doi:10.1016/j.nima.2004.03.151</a>.<br>
+        [2] D.G. Crabb and W. Meyer, “Solid polarized targets for nuclear and particle physics experiments,” <i>Annu. Rev.
+        Nucl. Part. Sci.</i> 47 (1997) 67–109, <a href="https://doi.org/10.1146/annurev.nucl.47.1.67">doi:10.1146/annurev.nucl.47.1.67</a>.</p>
       <p><b>Rebuild.</b> <code>tools/build.py</code> reads the three browsers' <code>site/data</code> and writes
         <code>data/uwave.json</code>. See the README.</p>
     </div>
@@ -165,6 +177,6 @@
     Code © 2026 James Maxwell, <a href="LICENSE.txt">MIT license</a>.</footer>
 </div>
 <div id="tip" hidden></div>
-<script src="app.js?v=f3126c93e3"></script>
+<script src="app.js?v=13ae46fa11"></script>
 </body>
 </html>

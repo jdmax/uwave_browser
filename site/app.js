@@ -106,13 +106,19 @@ function summary() {
   const nh3 = ps.filter(c => c.group === 'NH3 5 T');
   const fp = seg(1), fn = seg(-1), sp = stp(1), sn = stp(-1);
   const fig = (v, unit, l, col) => `<div class="fig"><div class="v"${col ? ` style="color:${col}"` : ''}>${v}<small>${unit}</small></div><div class="l">${l}</div></div>`;
-  $('#sumHead').textContent = 'Polarization decays with dose in nearly every cycle; anneals restore it to about the previous peak';
-  $('#sumText').textContent = 'After its peak, polarization falls with dose in almost every cycle of every material. An anneal typically brings the next peak back to about the previous one, better in some cases and worse in others. Meanwhile the microwave frequencies for the two signs drift apart with dose and mostly step back toward each other at an anneal. How far the frequency comes back does not predict how well polarization recovers.';
+  // frequency step at an anneal against polarization recovery, one point per anneal and sign (as in the plot)
+  const sx = [], sy = [];
+  for (const c of cs) for (const nm of ['pos', 'neg']) if (c[`step_${nm}`] != null && c.ratio != null) { sx.push(c[`step_${nm}`]); sy.push(c.ratio); }
+  const mean = a => a.reduce((p, q) => p + q, 0) / a.length, mx = mean(sx), my = mean(sy);
+  const r = sx.reduce((a, x, i) => a + (x - mx) * (sy[i] - my), 0) / Math.sqrt(sx.reduce((a, x) => a + (x - mx) ** 2, 0) * sy.reduce((a, y) => a + (y - my) ** 2, 0));
+  const ref = n => `<a href="#refs">[${n}]</a>`;
+  $('#sumHead').textContent = 'The microwave frequencies drift apart with dose, but how far they come back at an anneal does not predict how well polarization recovers';
+  $('#sumText').innerHTML = `In all three targets, the frequencies for the two polarization signs drift apart as dose builds up in a cycle and mostly step back toward each other at an anneal. The size of that step back has no bearing on how well polarization recovers. McKee ${ref(1)} describes the drift for ND₃; neither earlier paper relates the step to recovery. The rest confirms the known behaviour of irradiated ammonia ${ref(2)}: after its peak, polarization falls with dose in almost every cycle, and an anneal brings the next peak back to about the previous one. <a href="#about">About the data</a> compares these numbers with both papers.`;
   $('#figs').innerHTML =
-    fig(signed(med(nh3.map(c => c.pslope)), 1), '%/Pe/cm²', `NH₃ 5 T: polarization after the peak, median. Falls in ${nh3.filter(c => c.pslope < 0).length} of ${nh3.length} cycles`) +
-    fig('×' + num(med(rs.map(c => c.ratio)), 2), '', `Peak after an anneal / peak before, median. Higher in ${rs.filter(c => c.ratio > 1).length} of ${rs.length}`) +
-    fig(signed(fp.m) + ' / ' + signed(fn.m), 'MHz per Pe/cm²', `Frequency drift, positive / negative sign: outward in ${fp.k + fn.k} of ${fp.n + fn.n} cycles`) +
-    fig(signed(sp.m) + ' / ' + signed(sn.m), 'MHz', `Frequency step at an anneal, positive / negative: back toward the other sign in ${sp.k + sn.k} of ${sp.n + sn.n}`);
+    fig(signed(fp.m) + ' / ' + signed(fn.m), 'MHz per Pe/cm²', `Frequency drift, positive / negative sign, median: outward in ${fp.k + fn.k} of ${fp.n + fn.n} cycles`) +
+    fig('r = ' + num(r, 2), '', `Frequency step at an anneal (median ${signed(sp.m)} / ${signed(sn.m)} MHz, back in ${sp.k + sn.k} of ${sp.n + sn.n}) against peak recovery, ${sx.length} points`) +
+    fig(signed(med(nh3.map(c => c.pslope)), 1), '%/Pe/cm²', `Known: NH₃ 5 T polarization after the peak, median. Falls in ${nh3.filter(c => c.pslope < 0).length} of ${nh3.length} cycles`) +
+    fig('×' + num(med(rs.map(c => c.ratio)), 2), '', `Known: peak after an anneal / peak before, median. Higher in ${rs.filter(c => c.ratio > 1).length} of ${rs.length}`);
   const e = d.exps;
   $('#stats').textContent = EXPS.map(k => `${e[k].name} ${e[k].n_events.toLocaleString()} events, ${d.mats.filter(m => m.exp === k).length} materials, ${e[k].n_anneals} anneals`).join(' · ') +
     ` · ${cs.length} cycles · built ${d.generated.slice(0, 10)}`;
