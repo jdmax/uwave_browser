@@ -74,6 +74,7 @@ button.ghost { border: none; font-size: 18px; background: transparent; }
 .dash { display: inline-block; width: 14px; border-top: 2px dashed var(--anneal); margin-right: 6px; vertical-align: 3px; }
 .badge { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--anneal);
   color: var(--panel); font: 600 10px var(--f-display); margin-right: 6px; vertical-align: -3px; }
+.badge.ret { background: var(--panel); color: var(--muted); border: 1.5px dashed var(--muted); width: 13px; height: 13px; }
 .figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .fig { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--canvas-bg); }
 .fig .v { font-family: var(--f-mono); font-size: 1.5rem; font-weight: 500; white-space: nowrap; }

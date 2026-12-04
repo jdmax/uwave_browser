@@ -89,21 +89,66 @@ def load_rgc(proj):
     m = meta(site)
     t, sp, f, pol = col(site, "t"), col(site, "sp"), col(site, "uwave_freq"), col(site, "pol_off")
     name = lambda fid: (lambda r: f'{r["material"]} (cell {r["cell"]})')(fills[chain(fid)[-1]])
-    info, parts = {}, []
-    for s in sorted((s for s in cl if s.get("_fill") is not None), key=lambda s: s["t"]):
+    info, parts, stays = {}, [], {}
+    prev = None                                   # material of the previous beam row, whatever the sample
+    for s in sorted((s for s in cl if s["beam"] and s["t"] is not None and not s["post"]), key=lambda s: s["t"]):
+        fid = s.get("_fill")
+        key = name(fid) if fid is not None else None
+        after_other, prev = prev != key, key
+        if key is None:
+            continue
         sel = np.nonzero((t >= s["t"]) & (t < s["t_end"]) & (sp == (0 if s["type"] == "NH3" else 1)))[0]
         if not len(sel):
             continue
-        fid = s["_fill"]
-        key = name(fid)
         info[key] = {"type": s["type"], "field": 5.0}
         dd = dose(fid, s["t"]) + np.interp(t[sel], tt, cum) - D(s["t"])
         parts.append((t[sel], f[sel].astype(float), pol[sel].astype(float) * 100, np.full(len(sel), key, object), dd))
+        stays.setdefault(key, []).append({"t0": float(t[sel].min()), "t1": float(t[sel].max()), "cell": s["cell"],
+                                          "anneal": s["anneal"], "after_other": after_other})
     ev = tuple(np.concatenate([p[k] for p in parts]) for k in range(5))
-    ann = [{"t": a["t"], "mats": [name(a["fill"])], "T": 87.0, "min": a["bath_min"], "flip": bool(a.get("flip")),
-            "label": (f'{a["bath_min"]} min' if a["bath_min"] else "time not recorded") + " in liquid argon (87 K)"}
-           for a in m["anneals"] if a["fill"] is not None]
+    ann = []
+    for a in m["anneals"]:
+        if a["fill"] is None:
+            continue
+        key, ta, moved = name(a["fill"]), a["t"], None
+        if not a["time_known"]:
+            ta, moved = place_anneal(ev, key, ta, [p["t0"] for p in m["periods"] if p["sp"] == a["sp"]])
+            if moved:
+                fmt = lambda x: dt.datetime.fromtimestamp(x, dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+                print(f"rgc: anneal {a['id']} ({key}) logged {fmt(a['t'])} without a time, placed at {fmt(ta)}")
+        ann.append({"t": ta, "mats": [key], "T": 87.0, "min": a["bath_min"], "flip": bool(a.get("flip")), "kind": "anneal",
+                    "label": (f'{a["bath_min"]} min' if a["bath_min"] else "time not recorded") + " in liquid argon (87 K)",
+                    "src": "cell log" + (", time from the polarization record" if moved else "")})
+    # A cell taken out of the beam leaves the refrigerator, and polarization usually comes back higher when it returns,
+    # as after an anneal. Each return after another sample was in the beam starts a cycle too, marked as a return.
+    for key, ss in stays.items():
+        for p, s in zip(ss, ss[1:]):
+            if s["after_other"] and not s["anneal"]:
+                out_d = (s["t0"] - p["t1"]) / 86400
+                where = f' in cell {s["cell"]}' if s["cell"] != p["cell"] else ""
+                ann.append({"t": s["t0"], "mats": [key], "T": None, "min": None, "flip": None, "kind": "return",
+                            "label": f"back in the beam{where} after {out_d:.1f} d out (cell change, no anneal logged)",
+                            "src": "cell log"})
     return ev, ann, info
+
+
+def place_anneal(ev, key, t_log, period_starts, gap=1800):
+    """Time of an anneal whose cell-log row has no time (logged at noon). While the cell is out, the material's
+    polarization readings stop or drop to ~0 (|P| < 2%). Candidates are such dead stretches starting within 18 h of the
+    logged noon. Preferred: one at whose end a new CLAS-note calibration period of the species starts. Otherwise the
+    longest one across which polarization changes sign or comes back lower (an unchanged value is a gap in the record).
+    Returns its end (back in the beam), else the logged time."""
+    t, _, P, k, _ = ev
+    s = (k == key) & np.isfinite(P) & (np.abs(P) >= 2) & (np.abs(P) <= 100)
+    tl, pl = t[s], P[s]
+    o = np.argsort(tl)
+    tl, pl = tl[o], pl[o]
+    cand = [i for i in np.nonzero(np.diff(tl) > gap)[0] if abs(tl[i] - t_log) <= 18 * H]
+    span = lambda i: tl[i + 1] - tl[i]
+    period = [i for i in cand if any(tl[i] < p <= tl[i + 1] + H for p in period_starts)]
+    change = [i for i in cand if np.sign(pl[i + 1]) != np.sign(pl[i]) or abs(pl[i + 1]) < 0.8 * abs(pl[i])]
+    best = max(period or change, key=span, default=None)
+    return (float(tl[best + 1]), True) if best is not None else (t_log, False)
 
 
 def load_two_cup(site, exp):
@@ -246,7 +291,7 @@ def analyse(exp, ev, ann, info):
                      "dose_max": round(float(dose[s].max()), 2), "n": int(s.sum()), "nf": int(sf.sum()), "agree": agree,
                      "fpts": fpts, "ppts": ppts,
                      "anneals": [{"t": a["t"], "dose": round(Dk(a["t"]), 3), "T": a["T"], "min": a["min"], "flip": a["flip"],
-                                  "label": a["label"], "src": a.get("src")} for a in an]})
+                                  "label": a["label"], "src": a.get("src"), "kind": a.get("kind", "anneal")} for a in an]})
         edges = [-np.inf] + at + [np.inf]     # the 30 min skip after edges[j] only matters after a real anneal
         # frequency drift per cycle and sign, and steps at anneals
         seg_of, step_of = {}, {}
@@ -271,7 +316,7 @@ def analyse(exp, ev, ann, info):
                 fb, fa = float(np.median(f[bb])), float(np.median(f[aa]))
                 x = {"exp": exp, "mat": k, "t": ta, "sign": sg, "n": j + 1, "fb": round(fb, 4), "fa": round(fa, 4),
                      "df": round((fa - fb) * 1e3, 1), "dose": round(Dk(ta), 2),
-                     "lag_b": round((ta - t[b].max()) / H, 1), "lag_a": round((t[af].min() - ta) / H, 1), "label": an[j]["label"]}
+                     "lag_b": round((ta - t[b].max()) / H, 1), "lag_a": round((t[af].min() - ta) / H, 1), "label": an[j]["label"], "kind": an[j].get("kind", "anneal")}
                 steps.append(x)
                 step_of[(j + 1, sg)] = x
         # cycles
@@ -287,7 +332,7 @@ def analyse(exp, ev, ann, info):
             cgroup = "ND3" if inf["type"] == "ND3" else "NH3 5 T" if chi else "NH3 2.5 T"
             pb = [b for b in ppts if c0 + 0.5 * H < b[0] < c1 and field_at(b[0]) in (None, chi)]
             cy = {"exp": exp, "mat": k, "group": cgroup, "j": j, "t0": round(float(c0 if j else t[s].min())), "t1": round(float(c1 if j < len(at) else t[s].max())),
-                  "T": a and a["T"], "min": a and a["min"], "flip": a and a["flip"], "label": a and a["label"], "src": a and a.get("src"),
+                  "T": a and a["T"], "min": a and a["min"], "flip": a and a["flip"], "label": a and a["label"], "src": a and a.get("src"), "kind": a and a.get("kind", "anneal"),
                   "d0": round(Dk(c0 if j else t[s].min()), 2), "d1": round(Dk(min(c1, t[s].max())), 2)}
             cy["dgain"] = round(cy["d1"] - cy["d0"], 2)
             cy["dprev"] = cycles[-1]["dgain"] if j and cycles and cycles[-1]["mat"] == k else None
@@ -327,7 +372,8 @@ def analyse(exp, ev, ann, info):
                             cy[f"rec_{nm}"] = round(cy[f"step_{nm}"] / away, 2)
             cycles.append(cy)
     return {"name": NAMES[exp], "long": LONG[exp], "psrc": PSRC[exp], "n_events": int(len(t)), "n_freq": int(goodf.sum()),
-            "n_glitch": n_glitch, "n_ambiguous": n_amb, "n_anneals": len({a["t"] for a in ann})}, mats, segs, steps, cycles
+            "n_glitch": n_glitch, "n_ambiguous": n_amb, "n_anneals": len({a["t"] for a in ann if a.get("kind", "anneal") == "anneal"}),
+            "n_returns": len({a["t"] for a in ann if a.get("kind") == "return"})}, mats, segs, steps, cycles
 
 
 def stamp_assets(site):
@@ -359,7 +405,7 @@ def main():
         out["exps"][exp] = e
         for k, v in (("mats", mats), ("segs", segs), ("steps", steps), ("cycles", cycles)):
             out[k] += v
-        print(f"{exp}: {e['n_events']} events ({e['n_freq']} with frequency), {len(mats)} materials, {e['n_anneals']} anneals, "
+        print(f"{exp}: {e['n_events']} events ({e['n_freq']} with frequency), {len(mats)} materials, {e['n_anneals']} anneals, {e['n_returns']} returns, "
               f"{len(cycles)} cycles ({sum('peak' in c for c in cycles)} with a polarization peak), {len(steps)} frequency steps; "
               f"dropped {e['n_glitch']} glitches, {e['n_ambiguous']} ambiguous")
     for sg, nm in ((1, "positive"), (-1, "negative")):

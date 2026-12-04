@@ -76,6 +76,7 @@ const cyclesOf = m => S.d.cycles.filter(c => c.exp === m.exp && c.mat === m.key)
 const shown = c => S.grp.has(c.group) && S.exps.has(c.exp);
 const expName = e => S.d.exps[e].name;
 const cycName = c => c.j ? `cycle ${c.j}` : 'cycle 0 (fresh)';
+const isRet = x => x && x.kind === 'return';   // back in the beam after a cell change, no anneal logged
 function axes(svg, { L, R, T, B, W, H, x0, x1, y0, y1, sx, sy, xl, yl, nx = 6, ny = 5, yfmt = v => v, xfmt = v => v, zero }) {
   let o = '';
   for (const v of niceTicks(y0, y1, ny)) o += `<line x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}" stroke="${v === zero ? 'var(--zero)' : 'var(--track)'}"/><text x="${L - 6}" y="${sy(v) + 4}" text-anchor="end">${yfmt(v)}</text>`;
@@ -101,14 +102,14 @@ function cycTip(c) {
 function summary() {
   const d = S.d, cs = d.cycles;
   const seg = sg => { const v = d.segs.filter(x => x.sign === sg).map(x => x.slope); return { m: med(v), n: v.length, k: v.filter(x => x * sg < 0).length }; };
-  const stp = sg => { const v = d.steps.filter(x => x.sign === sg).map(x => x.df); return { m: med(v), n: v.length, k: v.filter(x => x * sg > 5).length }; };
-  const ps = cs.filter(c => c.pslope != null), rs = cs.filter(c => c.ratio != null);
+  const stp = sg => { const v = d.steps.filter(x => x.sign === sg && !isRet(x)).map(x => x.df); return { m: med(v), n: v.length, k: v.filter(x => x * sg > 5).length }; };
+  const ps = cs.filter(c => c.pslope != null), rs = cs.filter(c => c.ratio != null && !isRet(c));
   const nh3 = ps.filter(c => c.group === 'NH3 5 T');
   const fp = seg(1), fn = seg(-1), sp = stp(1), sn = stp(-1);
   const fig = (v, unit, l, col) => `<div class="fig"><div class="v"${col ? ` style="color:${col}"` : ''}>${v}<small>${unit}</small></div><div class="l">${l}</div></div>`;
   // frequency step at an anneal against polarization recovery, one point per anneal and sign (as in the plot)
   const sx = [], sy = [];
-  for (const c of cs) for (const nm of ['pos', 'neg']) if (c[`step_${nm}`] != null && c.ratio != null) { sx.push(c[`step_${nm}`]); sy.push(c.ratio); }
+  for (const c of cs) for (const nm of ['pos', 'neg']) if (!isRet(c) && c[`step_${nm}`] != null && c.ratio != null) { sx.push(c[`step_${nm}`]); sy.push(c.ratio); }
   const mean = a => a.reduce((p, q) => p + q, 0) / a.length, mx = mean(sx), my = mean(sy);
   const r = sx.reduce((a, x, i) => a + (x - mx) * (sy[i] - my), 0) / Math.sqrt(sx.reduce((a, x) => a + (x - mx) ** 2, 0) * sy.reduce((a, y) => a + (y - my) ** 2, 0));
   const ref = n => `<a href="#refs">[${n}]</a>`;
@@ -219,15 +220,16 @@ function drawEx() {
   m.anneals.forEach((a, i) => {
     const xv = XA(a);
     if (!inX(xv)) return;
-    const x = sx(xv), sel = S.cyc && S.cyc.j === i + 1, fill = tempCol(a.T) || 'var(--panel)', r = 9;
-    svg += `<line x1="${x}" x2="${x}" y1="${T - 12}" y2="${yb}" stroke="var(--anneal)" stroke-width="${sel ? 2.2 : 1.1}" stroke-dasharray="${sel ? '' : '4 3'}"/>` +
-      `<circle cx="${x}" cy="${T - 18}" r="${r}" fill="${fill}" stroke="var(--anneal)" stroke-width="1.5"/>` +
-      `<text class="badge-t" x="${x}" y="${T - 14.5}" text-anchor="middle" style="fill:${a.T != null && a.T > 90 ? '#fff' : 'var(--ink)'}">${i + 1}</text>`;
+    const x = sx(xv), sel = S.cyc && S.cyc.j === i + 1, ret = isRet(a), fill = tempCol(a.T) || 'var(--panel)', r = ret ? 7.5 : 9;
+    const lc = ret ? 'var(--muted)' : 'var(--anneal)';
+    svg += `<line x1="${x}" x2="${x}" y1="${T - 12}" y2="${yb}" stroke="${lc}" stroke-width="${sel ? 2.2 : 1.1}" stroke-dasharray="${sel ? '' : ret ? '1.5 3' : '4 3'}"/>` +
+      `<circle cx="${x}" cy="${T - 18}" r="${r}" fill="${fill}" stroke="${lc}" stroke-width="1.5"${ret ? ' stroke-dasharray="2 2"' : ''}/>` +
+      `<text class="badge-t" x="${x}" y="${T - 14.5}" text-anchor="middle" style="fill:${ret ? 'var(--muted)' : a.T != null && a.T > 90 ? '#fff' : 'var(--ink)'}">${i + 1}</text>`;
     hits.push({ x, y: T - 18, a, i, kind: 'A' });
   });
   box.innerHTML = `<svg>${svg}</svg>`;
   hoverable(box, svg, hits, 16, h => {
-    if (h.kind === 'A') return `<b>Anneal ${h.i + 1}</b> · ${esc(h.a.label)}${h.a.flip ? ' · flipped' : ''}${h.a.src ? `<br><span class="muted">${esc(h.a.src)}</span>` : ''}<br>${fmtT(h.a.t)} ${tzName()}<br>dose on the material <span class="mono">${h.a.dose}</span> Pe/cm²<br><i>Click for the cycle it started</i>`;
+    if (h.kind === 'A') return `<b>${isRet(h.a) ? 'Back in the beam' : 'Anneal'} ${h.i + 1}</b> · ${esc(h.a.label)}${h.a.flip ? ' · flipped' : ''}${h.a.src ? `<br><span class="muted">${esc(h.a.src)}</span>` : ''}<br>${fmtT(h.a.t)} ${tzName()}<br>dose on the material <span class="mono">${h.a.dose}</span> Pe/cm²<br><i>Click for the cycle it started</i>`;
     if (h.kind === 'C') return cycTip(h.c) + '<br><i>Click for details</i>';
     const p = h.p;
     if (h.kind === 'P') return `<b class="mono">${signed(p[1], 1)}%</b> · ${p[3]} events<br>${fmtT(p[0])} ${tzName()}<br>dose <span class="mono">${p[2]}</span> Pe/cm²`;
@@ -238,7 +240,8 @@ function drawEx() {
   });
   const known = m.anneals.filter(a => a.T != null).map(a => a.T);
   $('#exLegend').innerHTML = `<span><span class="dot" style="background:var(--neg)"></span>Negative</span><span><span class="dot" style="background:var(--pos)"></span>Positive</span>` +
-    `<span>▼ cycle peak</span><span><span class="badge">n</span>anneal, shaded by temperature${known.length ? '' : ' (none recorded)'}</span><span>Lines: fit within each cycle</span>`;
+    `<span>▼ cycle peak</span><span><span class="badge">n</span>anneal, shaded by temperature${known.length ? '' : ' (none recorded)'}</span>` +
+    (m.anneals.some(isRet) ? `<span><span class="badge ret"></span>back in the beam after a cell change</span>` : '') + `<span>Lines: fit within each cycle</span>`;
 }
 function card() {
   const c = S.cyc, el = $('#card');
@@ -322,12 +325,12 @@ function drawOut() {
   const hits = [];
   for (const c of cs.slice().sort((a, b) => (b.min || 0) - (a.min || 0))) {
     const x = sx(c[key]), y = sy(c.ratio), col = tempCol(c.T);
-    svg += mark(SHAPE[c.exp], x, y, minR(c.min), col || 'var(--panel)', col ? 'var(--panel)' : 'var(--muted)', 'fill-opacity=".9"');
+    svg += mark(SHAPE[c.exp], x, y, minR(c.min), col || 'var(--panel)', col ? 'var(--panel)' : 'var(--muted)', 'fill-opacity=".9"' + (isRet(c) ? ' stroke-dasharray="2 2"' : ''));
     hits.push({ x, y, c });
   }
   box.innerHTML = `<svg>${svg}</svg>`;
   hoverable(box, svg, hits, 12, h => cycTip(h.c), h => openCycle(h.c));
-  $('#outLegend').innerHTML = `<span>${T_LO} K<span class="tbar"></span>${T_HI} K (RGC: 87 K, liquid argon)</span><span>size: 10 → 45 min</span>` +
+  $('#outLegend').innerHTML = `<span>${T_LO} K<span class="tbar"></span>${T_HI} K (RGC: 87 K, liquid argon)</span><span>size: 10 → 45 min</span><span>dashed: back in the beam after a cell change (RGC), no anneal logged</span>` +
     EXPS.map(k => `<span><span class="dot ${SHAPE[k] === 's' ? 'sq' : SHAPE[k] === 'd' ? 'dia' : ''}" style="background:var(--muted)"></span>${esc(expName(k))}</span>`).join('');
 }
 function signPoints(f) {   // one point per cycle and sign with both values
@@ -344,7 +347,7 @@ function drawRec() {
   let svg = axes(null, { L, R, T, B, W, H, x0: 0, x1: xmax, y0: ylo, y1: yhi, sx, sy, zero: 0, xl: 'Material dose at the anneal (Pe/cm²)', yl: 'Fraction of the drift undone (clipped −1 to 3)' });
   svg += `<line x1="${L}" x2="${W - R}" y1="${sy(1)}" y2="${sy(1)}" stroke="var(--zero)" stroke-dasharray="5 4"/><text x="${W - R - 4}" y="${sy(1) - 5}" text-anchor="end">fully back</text>`;
   const hits = [];
-  for (const p of pts) { const x = sx(p.xv), y = sy(p.yv); svg += mark(SHAPE[p.c.exp], x, y, 5, sgCol(p.sg)); hits.push({ x, y, ...p }); }
+  for (const p of pts) { const x = sx(p.xv), y = sy(p.yv), ret = isRet(p.c); svg += mark(SHAPE[p.c.exp], x, y, 5, ret ? 'var(--panel)' : sgCol(p.sg), ret ? sgCol(p.sg) : 'var(--panel)'); hits.push({ x, y, ...p }); }
   if (!pts.length) svg += `<text x="${W / 2}" y="${H / 2}" text-anchor="middle">No anneals with the same sign on both sides in this selection</text>`;
   box.innerHTML = `<svg>${svg}</svg>`;
   hoverable(box, svg, hits, 12, h => `<b class="mono">${num(h.yv * 100, 0)}%</b> of the ${sgName(h.sg)}-sign drift undone<br>` + cycTip(h.c), h => openCycle(h.c));
@@ -359,7 +362,7 @@ function drawCpl() {
     xl: 'Frequency step toward the other sign (MHz, clipped ±200)', yl: 'Polarization peak after / before' });
   svg += `<line x1="${sx(0)}" x2="${sx(0)}" y1="${T}" y2="${H - B}" stroke="var(--zero)"/><line x1="${L}" x2="${W - R}" y1="${sy(1)}" y2="${sy(1)}" stroke="var(--zero)" stroke-width="1.5"/>`;
   const hits = [];
-  for (const p of pts) { const x = sx(p.xv), y = sy(p.yv); svg += mark(SHAPE[p.c.exp], x, y, 5, sgCol(p.sg)); hits.push({ x, y, ...p }); }
+  for (const p of pts) { const x = sx(p.xv), y = sy(p.yv), ret = isRet(p.c); svg += mark(SHAPE[p.c.exp], x, y, 5, ret ? 'var(--panel)' : sgCol(p.sg), ret ? sgCol(p.sg) : 'var(--panel)'); hits.push({ x, y, ...p }); }
   if (pts.length > 4) {
     const xs = pts.map(p => p.xv), ys = pts.map(p => p.yv), mx = xs.reduce((a, b) => a + b) / xs.length, my = ys.reduce((a, b) => a + b) / ys.length;
     const r = xs.reduce((a, x, i) => a + (x - mx) * (ys[i] - my), 0) / Math.sqrt(xs.reduce((a, x) => a + (x - mx) ** 2, 0) * ys.reduce((a, y) => a + (y - my) ** 2, 0));
