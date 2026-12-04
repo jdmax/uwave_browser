@@ -20,6 +20,8 @@ The page has four parts:
 * **Cycles.** The sortable cycle table behind the plots.
 * **About the data.** Sources and method.
 
+**Live page: https://jdmax.github.io/uwave_browser/**
+
 The page needs no server-side code. It is published with GitHub Pages, and `site/` can also be copied to any web space
 such as `public_html`.
 
@@ -55,13 +57,9 @@ are local.
 
 ## Publish
 
-**GitHub Pages.** One-time setup:
-1. Create an empty repository on GitHub (no README or license).
-2. Push this one: `git remote add origin https://github.com/<user>/uwave_browser.git; git push -u origin main`.
-3. In the repository's Settings → Pages → Build and deployment, set Source to **GitHub Actions**.
-
-After that, every push to `main` that changes `site/` redeploys it. The Actions tab shows the runs, and the page is at
-`https://<user>.github.io/uwave_browser/`.
+**GitHub Pages.** The repository is https://github.com/jdmax/uwave_browser, and its Settings → Pages → Source is set to
+**GitHub Actions**. Every push to `main` that changes `site/` redeploys the page at https://jdmax.github.io/uwave_browser/.
+The runs are under the repository's Actions tab, and a run can be started by hand there ("Run workflow").
 
 **Other web space.** Copy the contents of `site/`, for example `robocopy site \\<server>\public_html\uwave_browser /MIR`.
 
