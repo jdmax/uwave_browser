@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Microwave Frequency, Dose and Anneals</title>
+<meta name="description" content="How the DNP microwave frequency of the RGC, g2p/GEp and SANE polarized NH3/ND3 targets moved with radiation dose and anneals.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css?v=d36804b0e8">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="titlerow">
+      <h1>Microwave Frequency, Dose and Anneals</h1>
+      <button id="themeBtn" class="ghost" title="Toggle light/dark">◐</button>
+    </div>
+    <p>The EIO microwave frequency logged with every NMR event of three polarized-target experiments (RGC, g2p/GEp and SANE),
+      split by polarization sign and tied to the radiation dose on the material in the beam. It shows how the frequency
+      that gives the best polarization moves as dose builds up, and what happens to it at each anneal.</p>
+    <p class="stats" id="stats">Loading…</p>
+    <nav class="crumb"><a href="#summary">Summary</a> · <a href="#explorer">By material</a> · <a href="#trends">Dose and anneals</a> ·
+      <a href="#pairs">Anneal steps</a> · <a href="#about">About the data</a></nav>
+  </header>
+
+  <section class="panel" id="summary">
+    <h2>Dose pushes the two frequencies apart; anneals pull them back</h2>
+    <p class="hint">Between anneals, the frequency for positive polarization (about 140.1 GHz at 5 T) drifts down with dose and the
+      frequency for negative polarization (about 140.5 GHz) drifts up. At an anneal they mostly step back toward each other. The step back is more consistent for positive polarization than for negative.</p>
+    <div class="figs" id="figs"></div>
+  </section>
+
+  <section class="panel" id="explorer">
+    <div class="sechead"><h2>By material</h2><div class="celllegend" id="exLegend"></div></div>
+    <div class="controls">
+      <div class="ctl"><span class="eyebrow">Experiment</span><div class="seg" id="expSeg"></div></div>
+      <div class="ctl grow"><span class="eyebrow">Material</span><select id="matSel"></select></div>
+      <div class="ctl"><span class="eyebrow">x axis</span>
+        <div class="seg" id="xSeg"><button data-v="dose" class="on">Material dose</button><button data-v="time">Date</button></div></div>
+      <div class="ctl"><span class="eyebrow">Time zone</span>
+        <div class="seg" id="tzSeg"><button data-v="America/New_York" class="on">JLab (ET)</button><button data-v="UTC">UTC</button></div></div>
+    </div>
+    <div class="plotbox" id="ex"></div>
+    <p class="hint" id="exNote"></p>
+  </section>
+
+  <div class="annside" id="trends">
+    <section class="panel">
+      <h2>Between anneals: drift with dose</h2>
+      <p class="hint">Slope of frequency against material dose for each stretch between anneals that spans more than 0.5 Pe/cm²,
+        signed so that positive means away from the other polarization's frequency. Bars mark medians; the count is stretches
+        moving away / all. Clipped at ±80.</p>
+      <div class="plotbox" id="sp"></div>
+    </section>
+    <section class="panel">
+      <h2>At anneals: step</h2>
+      <p class="hint">Median of the last 3 h of a polarization sign before the anneal against the first 3 h after it (skipping
+        30 min), from the stretches on either side. Positive means toward the other sign's frequency. Click a point to open that
+        anneal above. Clipped at ±250 MHz.</p>
+      <div class="plotbox" id="st"></div>
+      <div class="celllegend" id="stLegend"></div>
+    </section>
+  </div>
+
+  <section class="panel" id="pairs">
+    <div class="sechead"><h2>Anneal steps</h2><span class="hint" id="pairCount"></span></div>
+    <p class="hint">Every anneal with the same polarization sign on both sides. “Gap” is the time from the last reading before
+      to the anneal, and from the anneal to the first reading after; long gaps mean dose or retuning in between. Click a row to
+      open it above.</p>
+    <div class="tablewrap"><table class="data" id="pairTable"></table></div>
+  </section>
+
+  <section class="panel" id="about">
+    <h2>About the data</h2>
+    <div class="prose" id="aboutBody">
+      <p><b>Sources.</b> The exported per-event data of the three polarization browsers: microwave frequency, polarization,
+        material and material dose. RGC dose is the TGT:PT12:Target_Dose PV followed through cell transfers, as in the RGC Anneals
+        table. g2p and SANE use each browser's offline per-material dose. Early-June-2022 RGC frequencies recorded in Hz are converted.</p>
+      <p><b>Polarization sign.</b> From the frequency: above 140.3 GHz (70.2 GHz at 2.5 T) pumps negative polarization. The NMR
+        sign agrees for 99.5–100% of readings with |P| above 5% (per material in the note under the plot). Most of the rest come
+        just after a flip, while the polarization is still reversing, so the frequency is the better guide to what is being pumped.
+        Readings within 15 MHz of the split are left out as ambiguous.</p>
+      <p><b>Two cups, one source.</b> g2p and SANE share one EIO between the top and bottom cups. Each reading is given to the
+        cup whose material was most recently gaining dose, which is the one in the beam, and the other cup's events are dropped.
+        Counter glitches outside 139.8–140.8 GHz (or 69.7–70.6 GHz) are dropped too; the count is in the header.</p>
+      <p><b>What the frequency is.</b> It is what the operators set, not a measured optimum. Long flat stretches are times
+        nobody retuned. The drift with dose still shows as a slope in most stretches. The step at an anneal comes when people
+        retune anyway, so it mixes the anneal's effect with any catching up.</p>
+      <p><b>Missing steps.</b> Many anneals came with a polarization flip, so one side often has no reading with the same sign, and
+        that anneal gives no step. g2p bottom-cup material 20 has no offline dose; it shows on the date axis and at dose 0.</p>
+      <p><b>A reading.</b> More paramagnetic centres broaden the electron line, which moves the two optimum frequencies apart.
+        Annealing recombines some of them and narrows it again. One exception stands out: RGC ND₃ anneal 8 (Oct 23, 2022, about
+        39 Pe/cm²) raised the positive-polarization frequency by about 160 MHz, away from the negative one. That frequency stayed
+        near 140.2 GHz afterwards, against about 140.16 GHz before.</p>
+      <p><b>Rebuild.</b> <code>tools/build.py</code> reads the three browsers' <code>site/data</code> and writes
+        <code>data/uwave.json</code>. See the README.</p>
+    </div>
+  </section>
+
+  <footer class="site">Data from the RGC, g2p/GEp and SANE target polarization browsers.
+    Written in 2026 by <a href="https://orcid.org/0000-0003-2710-4646">J. Maxwell</a>,
+    <a href="https://www.jlab.org">Jefferson Lab</a> Target Group.
+    Code © 2026 James Maxwell, <a href="LICENSE.txt">MIT license</a>.</footer>
+</div>
+<div id="tip" hidden></div>
+<script src="app.js?v=def784e5ca"></script>
+</body>
+</html>
