@@ -44,6 +44,10 @@ BUILD = (2, 12)                             # counted from 2 h (NH3) / 12 h (ND3
 UNDER = 0.9                                 # under-annealed: peak below 90% of the previous peak (same sign for ND3)
 ODD = 0.5                                   # a peak below half of that, or of the level just before the anneal: not the anneal
 MIN_DOSE, MIN_BINS = 0.5, 6
+TUNE_NOISE = (0.2, 0.3)                     # a retune's gain counts above this (NH3, ND3): the 95th percentile of the same
+                                            # measurement at times nobody moved the frequency (build.py prints it each run)
+PEAK_TUNE_DOSE = 0.25                       # a retune after the peak speaks for the peak only within this dose of it
+CLIMB_PAST = 1.05                           # a climb that ends 5% past the previous peak: the material, not the anneal
 
 
 def col(site, name):
@@ -215,7 +219,11 @@ def load_two_cup(site, exp):
         if exp == "g2p":
             cfg = next((c for c in m["configs"] if c.get("name") == mats[x].get("config_name")), {})
             fld = 2.5 if "2.5" in str(cfg.get("name") or cfg.get("field") or "") else 5.0
-        info[label(x)] = {"type": "NH3", "field": fld}
+        # the same material loaded again (SANE same_as; g2p: same bottle and irradiation as an earlier material) is not fresh
+        same = mats[x].get("same_as") or next((y for y in mats if y < x and mats[y].get("irradiation") and
+                                               (mats[y].get("bottle"), mats[y].get("irradiation")) ==
+                                               (mats[x].get("bottle"), mats[x].get("irradiation"))), None)
+        info[label(x)] = {"type": "NH3", "field": fld, "irr": mats[x].get("irradiation"), "reload": label(same) if same in mats else None}
     ann = []
     for an in m["anneals"]:
         for x in an.get("materials") or []:
@@ -251,6 +259,95 @@ def bins(t, y, d, width, minn=2):
     return out
 
 
+def binmed(t, y, w):
+    """Median t and y in fixed time bins of w seconds, with the count: array [[t, y, n], ...]."""
+    b = np.floor(t / w).astype(np.int64)
+    cut = np.nonzero(np.diff(b))[0] + 1
+    return np.array([[np.median(tt), np.median(yy), len(tt)] for tt, yy in zip(np.split(t, cut), np.split(y, cut))])
+
+
+def retunes(exp, k, nd, t, f, P, dose, s, sf, sign, at):
+    """Operator frequency changes inside a cycle and what polarization did.
+
+    The frequency (10 min medians, at least 2 readings) of one sign moves by >= 5 MHz (3 MHz at 2.5 T) between neighbouring
+    bins less than 1.5 h apart; moves less than 1.5 h apart form one retune. |P| of that sign is compared over a window before
+    the first move and one after the last, past a settling time: 1 h windows after 30 min for NH3, 3 h after 1 h for ND3, whose
+    DNP responds more slowly. Retunes with an anneal within an hour of the windows, a sign flip, or too few readings are left
+    out, and so are retunes within the DNP build-up (BUILD hours) after an anneal or a sign flip, and retunes across which the
+    dose rate changed more than 3 times (the beam going on or off changes |P| by itself), and retunes after which |P| fell
+    below half (microwaves off, or an anneal or flip not in the log). |P| after is compared with
+    |P| before and with the straight-line trend of |P| over the 2 windows before, carried forward to the middle of the window
+    after. gain is the smaller of the two differences when both have the same sign, else 0: a slow climb or decay with dose,
+    which goes on whatever the frequency, is not a gain, and neither is a fast early decay that slows down. Positive means the
+    setting before was off by at least that much polarization; negative, that the new one was worse. The same measurement at
+    times nobody moved the frequency gives its noise (returned as null)."""
+    settle, W = (1 * H, 3 * H) if nd else (0.5 * H, 1 * H)
+    bu = BUILD[nd] * H
+    at = np.asarray(at)
+    out, null = [], []
+    for sg in (1, -1):
+        m = sf & (sign == sg)
+        if m.sum() < 50:
+            continue
+        fb = binmed(t[m], f[m], 600)
+        fb = fb[fb[:, 2] >= 2]
+        if len(fb) < 10:
+            continue
+        thr = 0.005 if fb[0, 1] > 100 else 0.003
+        groups = []
+        for i in np.nonzero((np.abs(np.diff(fb[:, 1])) >= thr) & (np.diff(fb[:, 0]) < 1.5 * H))[0]:
+            if groups and fb[i, 0] - fb[groups[-1][-1] + 1, 0] < 1.5 * H:
+                groups[-1].append(i)
+            else:
+                groups.append([i])
+        sp = s & np.isfinite(P) & (np.abs(P) <= 100) & (np.sign(P) == sg)
+        other = s & np.isfinite(P) & (np.sign(P) == -sg) & (np.abs(P) > 3)
+        tp, pp, dp = t[sp], np.abs(P[sp]), dose[sp]
+
+        def measure(t0, t1):
+            if len(at) and np.any((at > t0 - 2 * W - bu) & (at < t1 + settle + W)):
+                return None
+            if np.any(other & (t > t0 - 2 * W - bu) & (t < t1 + settle + W)):
+                return None
+            bw, aw = (tp > t0 - W) & (tp <= t0), (tp > t1 + settle) & (tp <= t1 + settle + W)
+            tw = (tp > t0 - 2 * W) & (tp <= t0)
+            if bw.sum() < 5 or aw.sum() < 5 or tw.sum() < 8:
+                return None
+            pb, pa = float(np.median(pp[bw])), float(np.median(pp[aw]))
+            if pb < 5 or pa < ODD * pb:     # |P| more than halved: microwaves off, or an anneal or flip not in the log
+                return None
+            # the beam going on or off changes |P| by itself (target heating): skip if the dose rate changed more than 3 times
+            rb = (dp[tw][-1] - dp[tw][0]) / max(tp[tw][-1] - tp[tw][0], 1) * H
+            ra = (dp[aw][-1] - dp[aw][0]) / max(tp[aw][-1] - tp[aw][0], 1) * H
+            if max(rb, ra) > 0.005 and min(rb, ra) < max(rb, ra) / 3:
+                return None
+            a1, a0 = np.polyfit((tp[tw] - t0) / H, pp[tw], 1)
+            g1, g2 = pa - pb, pa - (a0 + a1 * (float(np.median(tp[aw])) - t0) / H)
+            gain = 0.0 if g1 * g2 <= 0 else float(np.sign(g1) * min(abs(g1), abs(g2)))
+            return pb, pa, float(a1), gain, float(np.median(dp[bw])), float(np.median(dp[aw]) - np.median(dp[bw]))
+        for g in groups:
+            t0, t1 = fb[g[0], 0], fb[g[-1] + 1, 0]
+            r = measure(t0, t1)
+            if r is None:
+                continue
+            pb, pa, a1, gain, d0, dd = r
+            f0, f1 = float(np.median(fb[max(0, g[0] - 2):g[0] + 1, 1])), float(np.median(fb[g[-1] + 1:g[-1] + 4, 1]))
+            out.append({"exp": exp, "mat": k, "nd": nd, "sign": sg, "t0": round(float(t0)), "t1": round(float(t1)), "f0": round(f0, 4),
+                        "f1": round(f1, 4), "out": round(-sg * (f1 - f0) * 1e3, 1), "pb": round(pb, 1), "pa": round(pa, 1),
+                        "d": round(d0, 2), "dd": round(dd, 3), "trend": round(a1, 2), "gain": round(gain, 1), "moves": len(g)})
+        # the same measurement at times nobody moved the frequency: its spread is the noise of a gain
+        mt = np.array([fb[i, 0] for g in groups for i in (*g, g[-1] + 1)])
+        for t0 in np.arange(fb[0, 0] + 2 * W, fb[-1, 0] - settle - W, H):
+            if len(mt) and np.any((mt > t0 - 2 * W) & (mt < t0 + settle + W)):
+                continue
+            if not np.any(np.abs(fb[:, 0] - t0) < 0.5 * H):
+                continue
+            r = measure(t0, t0)
+            if r is not None:
+                null.append(r[3])
+    return sorted(out, key=lambda x: x["t0"]), null
+
+
 def analyse(exp, ev, ann, info):
     t, f, P, key, dose = ev
     o = np.argsort(t, kind="stable")
@@ -264,7 +361,7 @@ def analyse(exp, ev, ann, info):
     n_glitch, n_amb = int((hasf & ~goodf).sum()), int(amb.sum())
     goodf &= ~amb
     goodP = np.isfinite(P) & (np.abs(P) <= 100)
-    mats, segs, steps, cycles = [], [], [], []
+    mats, segs, steps, cycles, tunes, nulls = [], [], [], [], [], ([], [])
     for k in sorted(set(key), key=lambda k: t[key == k].min()):
         s = key == k
         sf, sp = s & goodf, s & goodP
@@ -295,12 +392,16 @@ def analyse(exp, ev, ann, info):
             i = int(np.clip(np.searchsorted(tf, ts), 1, len(tf) - 1))
             i = i if abs(tf[i] - ts) < abs(tf[i - 1] - ts) else i - 1
             return bool(hf[i]) if abs(tf[i] - ts) < 2 * H else None
-        mats.append({"exp": exp, "key": k, "type": inf["type"], "field": field, "group": group,
+        mats.append({"exp": exp, "key": k, "type": inf["type"], "field": field, "group": group, "irr": inf.get("irr"),
+                     "reload": inf.get("reload") or ("used in SpinQuest before" if "SpinQuest" in k else None),
                      "dose_max": round(float(dose[s].max()), 2), "n": int(s.sum()), "nf": int(sf.sum()), "agree": agree,
                      "fpts": fpts, "ppts": ppts,
                      "anneals": [{"t": a["t"], "dose": round(Dk(a["t"]), 3), "T": a["T"], "min": a["min"], "flip": a["flip"],
                                   "label": a["label"], "src": a.get("src"), "kind": a.get("kind", "anneal")} for a in an]})
         edges = [-np.inf] + at + [np.inf]     # the 30 min skip after edges[j] only matters after a real anneal
+        tn, nl = retunes(exp, k, inf["type"] == "ND3", t, f, P, dose, s, sf, sign, at)
+        tunes += tn
+        nulls[inf["type"] == "ND3"].extend(nl)
         # frequency drift per cycle and sign, and steps at anneals
         seg_of, step_of = {}, {}
         for j in range(len(edges) - 1):
@@ -330,10 +431,10 @@ def analyse(exp, ev, ann, info):
         # cycles
         # reference for recovery: the previous peak; for ND3 the previous peak of the same sign, since ND3 polarizes to about
         # 41% positive against 32% negative (NH3: 70% against 67%)
-        prev_peak, prev_ref, last = None, None, {}
+        prev_peak, prev_ref, last, best = None, None, {}, {}
         for j in range(len(edges) - 1):
             c0, c1 = edges[j], edges[j + 1]
-            saved = (prev_ref, dict(last))
+            saved = (prev_ref, dict(last), dict(best))
             a = an[j - 1] if j else None
             # the field can change within a material's life (g2p ramped from 2.5 T to 5 T with materials still in place):
             # the cycle takes its majority field, and polarization bins whose nearest frequency reading (within 2 h) is at the
@@ -378,10 +479,28 @@ def analyse(exp, ev, ann, info):
                 p0 = float(np.median(y_raw[k1:min(k1 + 3, ip + 1)]))
                 cy.update({"p0": round(p0, 1), "rise": round(1 - p0 / ys[ip], 3), "d_rise": round(pb[ip][2] - pb[k1][2], 2),
                            "h_rise": round((pb[ip][0] - pb[k1][0]) / H, 1)})
+                # retunes of the peak's sign: those during the climb, and the first one after the peak if the frequency had
+                # stayed put since the peak (then the peak was held down by the same setting, by about that retune's gain)
+                ct = [x for x in tn if x["sign"] == psg and c0 < x["t0"] < c1]
+                noise = TUNE_NOISE[inf["type"] == "ND3"]
+                tr = [x for x in ct if pb[k1][0] - H <= x["t0"] <= pb[ip][0] and x["gain"] > noise]
+                cy.update({"n_tunes": len(ct), "tune_gain": round(sum(x["gain"] for x in ct), 1),
+                           "tune_rise": round(sum(x["gain"] for x in tr), 1)})
+                nxt = next((x for x in ct if x["t0"] > pb[ip][0]), None)
+                if nxt and nxt["gain"] > noise and nxt["d"] - pb[ip][2] < PEAK_TUNE_DOSE:
+                    fm = sf & (sign == psg) & (np.abs(t - pb[ip][0]) < H)
+                    if fm.sum() >= 3 and abs(np.median(f[fm]) - nxt["f0"]) < (0.005 if nxt["f0"] > 100 else 0.003):
+                        cy["peak_tuned"] = round(cy["peak"] + nxt["gain"], 1)
+                cap = cy.get("peak_tuned", cy["peak"])          # what the material could reach at the right frequency
+                bk = psg if inf["type"] == "ND3" else 0         # best so far: not reset by cycles without a peak
+                if best.get(bk):
+                    cy["rbest"] = round(cy["peak"] / best[bk], 3)
                 ref = last.get(psg) if inf["type"] == "ND3" else prev_ref
                 if ref:
                     cy["rref"] = round(cy["peak"] / ref, 3)
-                last[psg] = prev_ref = cy["peak"]
+                    cy["rref_tuned"] = round(cap / ref, 3)
+                last[psg] = prev_ref = cap
+                best[bk] = max(best.get(bk, 0), cap)
             else:
                 prev_peak, prev_ref, last = None, None, {}
             for sg, nm in ((1, "pos"), (-1, "neg")):
@@ -397,11 +516,11 @@ def analyse(exp, ev, ann, info):
             if j:
                 cy["cls"], cy["why"] = classify(cy, cycles[-1] if cycles and cycles[-1]["mat"] == k else None)
                 if cy["why"].endswith("before the anneal"):   # a peak set aside as not the anneal's doing is no reference either
-                    prev_ref, last = saved
+                    prev_ref, last, best = saved
             cycles.append(cy)
     return {"name": NAMES[exp], "long": LONG[exp], "psrc": PSRC[exp], "n_events": int(len(t)), "n_freq": int(goodf.sum()),
             "n_glitch": n_glitch, "n_ambiguous": n_amb, "n_anneals": len({a["t"] for a in ann if a.get("kind", "anneal") == "anneal"}),
-            "n_storage": len({a["t"] for a in ann if a.get("kind") == "storage"})}, mats, segs, steps, cycles
+            "n_storage": len({a["t"] for a in ann if a.get("kind") == "storage"})}, mats, segs, steps, cycles, tunes, nulls
 
 
 def classify(cy, prev):
@@ -410,9 +529,15 @@ def classify(cy, prev):
     over          too strong: too few radicals left, so |P| starts low and climbs with dose to its peak before it decays
     under         too weak: |P| peaks at once, below 90% of the previous peak (of the same sign for ND3), then decays
     good          |P| peaks at once, within 10% of that peak or above it, then decays
-    inconclusive  too little data or dose to tell, no earlier peak, or a peak so low that something
-                  other than the anneal is at work (polarizing at a poor frequency, say)
+    inconclusive  too little data or dose to tell, no earlier peak, a peak so low that something other than the anneal is
+                  at work (as in RGC ND3 periods D02 and D04, whose offline calibration is four times low), or a climb past
+                  the previous peak: the material was still improving with dose (under-irradiated in preparation, or ND3,
+                  which keeps improving with dose in the cold), which hides what the anneal did
+
+    The microwave frequency is set by hand and is often off. A climb that retunes account for is not counted as a climb, and a
+    peak held down by a setting that a later retune improved is judged at peak + that gain (peak_tuned).
     """
+    nd = cy["group"] == "ND3"
     if "peak" not in cy or cy["nbins"] < MIN_BINS:
         return "inconclusive", "too few polarization readings"
     if cy["dgain"] < MIN_DOSE:
@@ -420,13 +545,24 @@ def classify(cy, prev):
     floor = max(x for x in (cy.get("rref") and cy["peak"] / cy["rref"], prev and prev.get("p_end"), 0) if x is not None)
     if cy["peak"] < ODD * floor:
         return "inconclusive", f"peak {cy['peak']:.0f}% is under half of the {floor:.0f}% before the anneal"
+    rref, note = cy.get("rref_tuned", cy.get("rref")), ""
     if cy["rise"] >= RISE and cy["d_rise"] >= RISE_DOSE and cy["h_rise"] >= RISE_H:
-        return "over", f"|P| climbed from {cy['p0']:.0f}% to {cy['peak']:.0f}% over {cy['d_rise']:.2f} Pe/cm² ({cy['h_rise']:.0f} h)"
-    if cy.get("rref") is None:
-        return "inconclusive", "no earlier peak to compare with"
-    if cy["rref"] < UNDER:
-        return "under", f"peak {cy['peak']:.0f}% is {100 * cy['rref']:.0f}% of the previous peak" + (" of the same sign" if cy["group"] == "ND3" else "")
-    return "good", f"peak {cy['peak']:.0f}% is {100 * cy['rref']:.0f}% of the previous peak" + (" of the same sign" if cy["group"] == "ND3" else "")
+        climb = f"|P| climbed from {cy['p0']:.0f}% to {cy['peak']:.0f}% over {cy['d_rise']:.2f} Pe/cm² ({cy['h_rise']:.0f} h)"
+        if cy["peak"] - cy["p0"] - max(0, cy.get("tune_rise", 0)) < RISE * cy["peak"]:
+            note = f"; the climb from {cy['p0']:.0f}% came with retuning (+{cy['tune_rise']:.1f}%)"
+        elif cy.get("rbest") is not None and cy["rbest"] > CLIMB_PAST:
+            return "inconclusive", (f"{climb}, past its best earlier peak ({100 * cy['rbest']:.0f}%): still improving with dose" +
+                                    (" in the cold" if nd else ", so under-irradiated") + ", which hides what the anneal did")
+        else:
+            return "over", climb + (f", to {100 * rref:.0f}% of the previous peak" if rref is not None else "")
+    if rref is None:
+        return "inconclusive", "no earlier peak to compare with" + note
+    same = " of the same sign" if nd else ""
+    tuned = f"; a retune after the peak gained {cy['peak_tuned'] - cy['peak']:.1f}%, so at the right frequency it would have reached {cy['peak_tuned']:.0f}%"         if "peak_tuned" in cy else ""
+    k = "under" if rref < UNDER else "good"
+    if k == "good" and cy.get("rref", rref) < UNDER:
+        return "good", f"peak {cy['peak']:.0f}% is {100 * cy['rref']:.0f}% of the previous peak{same}{tuned} ({100 * rref:.0f}%): the frequency, not the anneal{note}"
+    return k, f"peak {cy['peak']:.0f}% is {100 * cy['rref']:.0f}% of the previous peak{same}{tuned}{note}"
 
 
 CLS = ("under", "good", "over")
@@ -449,8 +585,56 @@ def effect(cycles):
         g = [[c[f"{f}_{nm}"] for c in cycles if c.get("cls") == k and c["kind"] == "anneal" for nm in ("pos", "neg") if f"{f}_{nm}" in c]
              for k in CLS]
         out[f] = {"med": [round(float(np.median(x)), 2) if x else None for x in g], "n": [len(x) for x in g],
-                  "p": trend_p([x for x in g if x])}
+                  "p": trend_p([x for x in g if len(x) >= 3])}
     return out
+
+
+def tune_kinds(tunes, mats, null):
+    """Label each retune against the no-move noise: fix (the setting it left had been off: gain above the 95th percentile,
+    and not just undoing a worse move made less than 6 h before), worse (the new setting lost more than the 5th percentile),
+    undo, or none. held_h: how long the setting that was off stayed: before a fix, since the last retune of that sign or the
+    anneal; after a worse move, until the next retune of that sign, the next anneal or the material's last reading."""
+    for m in mats:
+        nd = m["type"] == "ND3"
+        hi, lo = null["ND3" if nd else "NH3"]["p95"], null["ND3" if nd else "NH3"]["p5"]
+        at = [a["t"] for a in m["anneals"]]
+        t_end = m["ppts"][-1][0] if m["ppts"] else None
+        for sg in (1, -1):
+            ts = [x for x in tunes if x["exp"] == m["exp"] and x["mat"] == m["key"] and x["sign"] == sg]
+            for i, x in enumerate(ts):
+                pv = ts[i - 1] if i else None
+                ann_b = max([a for a in at if a < x["t0"]], default=None)
+                start = max([v for v in (pv and pv["t1"], ann_b) if v is not None], default=None)
+                undo = bool(pv and pv["t1"] >= (ann_b or 0) and x["t0"] - pv["t1"] < 6 * H and pv["gain"] < lo
+                            and np.sign(pv["out"]) != np.sign(x["out"]))
+                x["kind"] = "fix" if x["gain"] > hi and not undo else "undo" if x["gain"] > hi else "worse" if x["gain"] < lo else "none"
+                if x["kind"] == "fix":
+                    x["held_h"] = round((x["t0"] - start) / H, 1) if start else None
+                elif x["kind"] == "worse":
+                    nx = ts[i + 1]["t0"] if i + 1 < len(ts) else None
+                    ann_a = min([a for a in at if a > x["t1"]], default=None)
+                    end = min([v for v in (nx, ann_a, t_end) if v is not None], default=None)
+                    x["held_h"] = round((end - x["t1"]) / H, 1) if end else None
+
+
+def preparation(m, cycles):
+    """How the material's preparation (warm irradiation) dose looks from its first cycle in the beam and its first anneal."""
+    cs = [c for c in cycles if c["exp"] == m["exp"] and c["mat"] == m["key"]]
+    c0, c1 = cs[0], (cs[1] if len(cs) > 1 else None)
+    later = [c.get("peak_tuned", c["peak"]) for c in cs[1:] if "peak" in c and c.get("cls") != "inconclusive" or
+             "peak" in c and "still improving" in (c.get("why") or "")]
+    if m.get("reload"):
+        return "reload", f"not fresh: {m['reload']}"
+    if "peak" not in c0 or c0["nbins"] < MIN_BINS or c0["dgain"] < MIN_DOSE:
+        return "unknown", "too little data or dose in its first cycle"
+    if m["type"] == "ND3" and later and max(later) >= 1.3 * c0["peak"]:
+        return "under", (f"started at {c0['peak']:.0f}% and reached {max(later):.0f}% after "
+                         f"{m['dose_max']:.0f} Pe/cm²: ND3 keeps improving with dose in the cold")
+    if c0.get("rise", 0) >= RISE and c0.get("d_rise", 0) >= RISE_DOSE and c0.get("h_rise", 0) >= RISE_H:
+        return "under", f"|P| climbed from {c0['p0']:.0f}% to {c0['peak']:.0f}% over {c0['d_rise']:.2f} Pe/cm² in its first cycle"
+    if c1 and c1.get("cls") in ("good", "under") and c1.get("rref") and c1["rref"] >= 1.1:
+        return "over", f"the first anneal raised the peak ×{c1['rref']:.2f}, to {c1['peak']:.0f}%: radicals beyond the best number"
+    return "ok", f"peaked at once at {c0['peak']:.0f}%" + (f"; the first anneal gave ×{c1['rref']:.2f}" if c1 and c1.get("rref") else "")
 
 
 def stamp_assets(site):
@@ -475,10 +659,14 @@ def main():
     src = {"rgc": load_rgc(a.rgc), "g2p": load_two_cup(os.path.join(a.g2p, "site"), "g2p"),
            "sane": load_two_cup(os.path.join(a.sane, "site"), "sane")}
     out = {"generated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "exps": {}, "mats": [], "cycles": [],
-           "segs": [], "steps": [],
+           "segs": [], "steps": [], "tunes": [],
            "sources": {k: meta(os.path.join(p, "site"))["generated"] for k, p in (("rgc", a.rgc), ("g2p", a.g2p), ("sane", a.sane))}}
+    nulls = ([], [])
     for exp, (ev, ann, info) in src.items():
-        e, mats, segs, steps, cycles = analyse(exp, ev, ann, info)
+        e, mats, segs, steps, cycles, tunes, nl = analyse(exp, ev, ann, info)
+        out["tunes"] += tunes
+        for i in (0, 1):
+            nulls[i].extend(nl[i])
         out["exps"][exp] = e
         for k, v in (("mats", mats), ("segs", segs), ("steps", steps), ("cycles", cycles)):
             out[k] += v
@@ -499,6 +687,30 @@ def main():
     for sp in ("NH3", "ND3"):
         cs = [c for c in out["cycles"] if c.get("cls") and (c["group"] == "ND3") == (sp == "ND3")]
         print(f"{sp} anneals: " + ", ".join(f"{k} {sum(c['cls'] == k for c in cs)}" for k in (*CLS, "inconclusive")))
+    for m in out["mats"]:
+        m["prep"], m["prep_why"] = preparation(m, out["cycles"])
+    out["tunes"].sort(key=lambda x: x["t0"])
+    for sp in ("NH3", "ND3"):
+        ms = [m for m in out["mats"] if (m["type"] == "ND3") == (sp == "ND3")]
+        print(f"{sp} materials, preparation dose: " + ", ".join(f"{k} {sum(m['prep'] == k for m in ms)}" for k in ("under", "ok", "over", "reload", "unknown")))
+    out["tune_null"] = {}
+    for i, sp in enumerate(("NH3", "ND3")):
+        z, g = np.array(nulls[i]), np.array([x["gain"] for x in out["tunes"] if x["nd"] == bool(i)])
+        if abs(np.percentile(z, 95) - TUNE_NOISE[i]) > 0.2:
+            print(f"WARNING: TUNE_NOISE[{sp}] = {TUNE_NOISE[i]} but the no-move 95th percentile is now {np.percentile(z, 95):.2f}")
+        out["tune_null"][sp] = {"n": len(z), "p5": round(float(np.percentile(z, 5)), 2), "p95": round(float(np.percentile(z, 95)), 2),
+                                "sd": round(float(np.std(z)), 2)}
+        print(f"{sp} retunes: {len(g)}, gain median {np.median(g):+.2f}%, above the no-move 95th percentile "
+              f"({out['tune_null'][sp]['p95']:+.2f}%, {len(z)} samples) in {int((g > out['tune_null'][sp]['p95']).sum())}, "
+              f"below its 5th ({out['tune_null'][sp]['p5']:+.2f}%) in {int((g < out['tune_null'][sp]['p5']).sum())}")
+    tune_kinds(out["tunes"], out["mats"], out["tune_null"])
+    for sp in ("NH3", "ND3"):
+        ts = [x for x in out["tunes"] if x["nd"] == (sp == "ND3")]
+        for k in ("fix", "worse", "undo"):
+            v = [x for x in ts if x["kind"] == k]
+            if v:
+                print(f"  {sp} {k}: {len(v)}, gain median {np.median([x['gain'] for x in v]):+.1f}%, move median {np.median([abs(x['out']) for x in v]):.0f} MHz"
+                      + (f", wrong setting held median {np.median([x['held_h'] for x in v if x.get('held_h') is not None]):.1f} h" if k != "undo" else ""))
     out["effect"] = effect(out["cycles"])
     e = out["effect"]
     print("bath anneals, frequency step by under / good / over: median " + " / ".join(map(str, e["step"]["med"])) +

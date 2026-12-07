@@ -40,12 +40,30 @@
       <span class="cls under">Under-annealed</span> (too weak): |P| peaks at once, but more than 10% below the previous peak.
       <span class="cls over">Over-annealed</span> (too strong, too few radicals left): |P| starts low and climbs with dose to its
       peak, then falls. <span class="cls inconclusive">Inconclusive</span>: too little data or dose to tell, or something other
-      than the anneal at work. <a href="#about-classes">How the classes are drawn</a>.</p>
+      than the anneal at work. A climb is not counted as over-annealing when operator retunes account for it, or when it ends
+      past anything the material had reached before: then the material was still improving with dose (under-irradiated, or
+      ND<sub>3</sub>, which keeps improving with dose in the cold). <a href="#about-classes">How the classes are drawn</a>.</p>
     <div class="plotbox" id="eff"></div>
     <p class="hint">The frequency step at each anneal, toward the other sign's frequency, one point per anneal and sign where
       the same sign ran on both sides. Bars mark the medians of bath anneals; hollow points are RGC cell changes, left out of the
       medians because the frequency was reset after days away. Click a point to open its cycle.</p>
     <div class="tablewrap"><table class="data eff" id="effTable"></table></div>
+    <div class="sub">
+      <div class="sechead"><h3>Frequency settings that were off</h3><span class="hint" id="tuneCount"></span></div>
+      <p class="hint" id="tuneText">The microwave frequency is set by hand. For every operator retune, polarization after it is
+        compared with polarization before it and with its trend. The same comparison at times nobody touched the frequency gives
+        the noise. Listed are the retunes that clearly fixed a setting that had been off, and those that clearly moved to a
+        worse one. Click a row to open its cycle; the retunes are marked ▲ and ▽ in the frequency panels there.</p>
+      <div class="tablewrap"><table class="data eff" id="tuneTable"></table></div>
+    </div>
+    <div class="sub">
+      <div class="sechead"><h3>Fresh material: preparation dose</h3></div>
+      <p class="hint">Each material's first cycle in the beam, before any anneal. Material that was under-irradiated in its
+        preparation (too few radicals) climbs with dose; ND<sub>3</sub> also keeps improving with dose in the cold, beyond its
+        warm (87 K) irradiation. Material that was over-irradiated (too many) peaks at once but comes back higher after its first
+        anneal. The dose given in preparation is not recorded here; g2p lists the irradiation date and time.</p>
+      <div class="tablewrap"><table class="data eff" id="prepTable"></table></div>
+    </div>
   </section>
 
   <section class="panel" id="explorer">
@@ -155,15 +173,38 @@
       <p id="about-classes"><b>Anneal classes.</b> Each cycle after an anneal or RGC cell change gets one class. Inconclusive
         comes first: fewer than six hourly polarization readings, less than 0.5 Pe/cm² in the cycle, or a peak below half of
         the level before the anneal (the previous peak or the previous cycle's end, as in RGC ND<sub>3</sub> periods D02 and
-        D04). Over-annealed: |P| rises at least 8% to its peak, over at least 0.3 Pe/cm² and 2 h. The rise is counted only after
-        the DNP build-up, 2 h for NH<sub>3</sub> and 12 h for ND<sub>3</sub> from the start of the run of same-sign readings
-        that leads to the peak. Those are the median times these data take to reach 90% of a plateau from near zero (38
-        NH<sub>3</sub> and 6 ND<sub>3</sub> rebuilds). Otherwise the peak is compared with the previous peak: under 90% is
-        under-annealed, 90% or above is good. For ND<sub>3</sub>, the previous peak of the same sign is used, since RGC
+        D04); such a peak is not used as a reference later. Over-annealed: |P| rises at least 8% to its peak, over at least
+        0.3 Pe/cm² and 2 h. The rise is counted only after the DNP build-up, 2 h for NH<sub>3</sub> and 12 h for
+        ND<sub>3</sub> from the start of the run of same-sign readings that leads to the peak. Those are the median times these
+        data take to reach 90% of a plateau from near zero (38 NH<sub>3</sub> and 6 ND<sub>3</sub> rebuilds). A climb is not
+        over-annealing if the gains of clear retunes during it (below) leave less than 8% of the peak, or if it ends more than
+        5% above the best peak the material had reached before (of the same sign for ND<sub>3</sub>): then the material was
+        still improving with dose, and the cycle is inconclusive. Otherwise the peak is compared with the previous peak:
+        under 90% is under-annealed, 90% or above is good. When a clear retune within 0.25 Pe/cm² after the peak, from the
+        setting in use at the peak, gained polarization, the peak is judged at the higher value it would have had. For ND<sub>3</sub>, the previous peak of the same sign is used, since RGC
         ND<sub>3</sub> polarized to a median 41% positive against 32% negative; NH<sub>3</sub> reached 70% and 67%. With no
         earlier peak, the cycle is inconclusive. The classes depend on these thresholds. Comparing with the median of all
         earlier peaks instead leaves 13 of the 16 NH<sub>3</sub> under-anneals as they are, but makes all 3 ND<sub>3</sub>
         under-anneals good, because RGC ND<sub>3</sub> improved with dose.</p>
+      <p id="about-retunes"><b>Retunes.</b> An operator retune is a move of the frequency of one sign by 5 MHz or more (3 MHz
+        at 2.5 T) between 10-minute medians; moves less than 1.5 h apart are one retune. |P| of that sign is taken over a window
+        before it and one after it, past a settling time: 1 h windows after 30 min for NH<sub>3</sub>, 3 h after 1 h for
+        ND<sub>3</sub>, whose DNP responds more slowly. The gain is |P| after minus |P| before, or minus the trend of |P| before
+        the retune carried forward, whichever is smaller, and zero if they disagree in sign. That keeps a steady climb or decay
+        with dose, which goes on whatever the frequency, out of the gain. Retunes are left out near an anneal, a sign flip or
+        the DNP build-up after either, and when the dose rate changed more than three times across them, because the beam
+        going on or off moves |P| by itself through target heating, and when |P| fell below half, which a retune does not do
+        (the microwaves were off, or an anneal or flip went unlogged). The same measurement at hourly times when nobody moved the
+        frequency gives the noise: its 5th and 95th percentiles are −0.4% and +0.2% for NH<sub>3</sub> (495 samples), and
+        −0.2% and +0.3% for ND<sub>3</sub> (51). A retune above the 95th percentile fixed a setting that had been off, unless it
+        only undid a worse move made less than 6 h before; one below the 5th moved to a worse setting. Operators often try a
+        setting and go back, so most worse moves were short-lived.</p>
+      <p><b>Preparation dose.</b> The materials were irradiated warm, at about 87 K, before the experiments. The dose given is not
+        recorded here; g2p lists the date and length of each irradiation. A material's first cycle in the beam shows whether it
+        had about the right number of radicals: under-irradiated material climbs with dose, and over-irradiated material comes
+        back higher after its first anneal. ND<sub>3</sub> also keeps improving with dose in the cold, where the radicals made
+        differ from those made warm; for NH<sub>3</sub> cold and warm dose act about the same. Materials loaded again (SANE's
+        “same as”, g2p's same bottle and irradiation, RGC's SpinQuest samples) are not fresh.</p>
       <p><b>Comparison with earlier work.</b> That polarization in irradiated ammonia falls with dose and comes back with an
         anneal, many times over, is established: Crabb and Meyer [2] review it. McKee [1] reports how the UVa ammonia targets
         behaved in six SLAC and JLab electron-beam experiments from 1993 to 2002, mostly using ND<sub>3</sub> in JLab's Gen01, at
@@ -186,12 +227,10 @@
           temperature. The temperature was raised in 5 K steps, up to 115 K, once polarization stopped coming back to its
           previous maximum after about 15 anneals. RGC's ND<sub>3</sub> was only ever annealed at 87 K. Its 10–60 min baths
           mostly fell short of the previous peak (median ×0.83, higher in 3 of 10). The days in liquid argon at its cell changes
-          mostly beat the previous peak (median ×1.33, higher in 6 of 8), and all 7 that could be classed were good. Its two
-          classifiable 60 min baths look over-annealed: polarization started low and climbed for 2.5–3.8 Pe/cm². That would put
-          the best ND<sub>3</sub> bath below 60 min at 87 K, not at 95 K as in [1], and it sits badly with days at the same
-          87 K coming out good. Both of those baths came early, at 4–15 Pe/cm², while this ND<sub>3</sub> was still improving
-          with dose as in [1], so part of the climb may be that and not the anneal. The one 10 min bath was under-annealed, and
-          the 30 min baths were mixed (3 good, 1 over, 2 under). NH<sub>3</sub> recovered about the same either way (×1.04 after a
+          mostly beat the previous peak (median ×1.33, higher in 6 of 8), and all 7 that could be classed were good. After its
+          two 60 min baths with usable calibration, polarization climbed for 2.5–3.8 Pe/cm², to above anything it had reached
+          before. That is the material still improving with cold dose, as in [1], more than over-annealing; it hides what the
+          anneal did. The one 10 min bath was under-annealed, and the 30 min baths were mixed (3 good, 1 over, 2 under). NH<sub>3</sub> recovered about the same either way (×1.04 after a
           bath, ×0.99 after a cell change). For NH<sub>3</sub>, [2] reports a complete recovery at about 77 K that can be
           repeated many times; here NH<sub>3</sub> peaks also come back to about the previous one, after anneals at 70–110 K.</li>
         <li><i>Decay dose.</i> [2] gives the dose that reduces polarization to 1/e: 7 and 17.5 Pe/cm² for NH<sub>3</sub>, which
@@ -220,6 +259,6 @@
     Code © 2026 James Maxwell, <a href="LICENSE.txt">MIT license</a>.</footer>
 </div>
 <div id="tip" hidden></div>
-<script src="app.js?v=2267cb6ee2"></script>
+<script src="app.js?v=b8195ad0ca"></script>
 </body>
 </html>

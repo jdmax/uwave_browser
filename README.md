@@ -112,11 +112,28 @@ To preview locally: `cd site; ..\..\rgc_browser\.venv\Scripts\python -m http.ser
   * over-annealed: |P| rises at least 8% to its peak (`rise`), over at least 0.3 Pe/cm² (`d_rise`) and 2 h (`h_rise`),
     counted from `p0`: the level 2 h (NH₃) or 12 h (ND₃) into the run of same-sign readings above 30% of the peak that leads
     to it. Those are the median times to 90% of a plateau in these data (38 NH₃ and 6 ND₃ rebuilds from near zero).
+    A climb is not over-annealing, and the test falls through, if the gains of fix retunes between the start of that run and
+    the peak (`tune_rise`) leave less than 8%. It is inconclusive ("still improving with dose") if the peak is more than 5%
+    above `rbest`, the best earlier peak of the material (same sign for ND₃).
   * otherwise `rref` = peak / previous peak; for ND₃ the previous peak of the same sign (RGC ND₃: median 41% positive,
-    32% negative; NH₃: 70% and 67%). Under 0.9 is under-annealed, 0.9 or more is good, none is inconclusive.
+    32% negative; NH₃: 70% and 67%). Under 0.9 is under-annealed, 0.9 or more is good, none is inconclusive. `rref_tuned`
+    uses the peak plus the gain of a fix retune of the peak's sign made within 0.25 Pe/cm² after it with the frequency
+    unchanged since the peak: a peak held down by a wrong setting is judged at what it would have reached.
 
   `effect` holds the frequency step and `rec` medians at bath anneals (not cell changes) by class, under / good / over, with a
   one-sided Jonckheere–Terpstra permutation p-value for a rise in that order.
+* **Retunes (`tunes`).** A move of one sign's frequency by 5 MHz or more (3 MHz at 2.5 T) between 10 min medians; moves less
+  than 1.5 h apart are one retune (`moves`). |P| of that sign is averaged over a window before (`pb`) and after (`pa`) it,
+  past a settling time: 1 h windows after 0.5 h for NH₃, 3 h after 1 h for ND₃. `trend` is the fit of |P| before carried
+  forward; `gain` is the smaller of `pa − pb` and `pa − trend` when both have the same sign, else 0. Retunes within the DNP
+  build-up after an anneal or flip, across a change of dose rate of more than 3×, or after which |P| fell below half,
+  are skipped. `tune_null` holds the same
+  measurement at hourly times with no move (`n`, `p5`, `p95`, `sd` per species); `kind` is fix (gain > p95), undo (a fix that
+  reverses a worse move less than 6 h earlier), worse (gain < p5) or none. `held_h` is how long the wrong setting stood.
+  Cycles carry `n_tunes` and `tune_gain` (the sum of their retunes' gains).
+* **Preparation dose (`prep`, `prep_why`).** From a material's first cycle: under (it climbs, or for ND₃ a later peak reaches
+  1.3× the first), over (it comes back higher after its first anneal), ok, unknown, or reload when the material had been
+  used before (`reload`; `irr` is the recorded irradiation).
 * **Frequency drift (`segs`).** A straight-line fit of frequency against material dose per cycle and sign: at least 20 readings
   (from 30 min after the anneal) spanning more than 0.5 Pe/cm².
 * **Frequency steps (`steps`).** The median of the last 3 h of a sign before the anneal against the first 3 h after it
@@ -136,14 +153,18 @@ Notes:
 
 * `exps.<rgc|g2p|sane>`: `name`, `long`, `psrc` (polarization source), `n_events`, `n_freq`, `n_glitch`, `n_ambiguous`,
   `n_anneals`, `n_storage`.
-* `mats`: `exp`, `key`, `type`, `field`, `group`, `dose_max`, `n`, `nf`, `agree` (NMR-sign agreement), and:
+* `mats`: `exp`, `key`, `type`, `field`, `group`, `dose_max`, `n`, `nf`, `agree` (NMR-sign agreement), `irr`, `reload`, `prep`, `prep_why`, and:
   * `ppts`: [[t, P % signed, dose Pe/cm², events]], 1 h medians;
   * `fpts`: [[t, f GHz, dose, sign]], 30 min (RGC) or 10 min medians;
   * `anneals`: [{`t`, `dose`, `T`, `min`, `flip`, `label`, `src`, `kind`}].
 * `cycles`: {`exp`, `mat`, `group`, `j`, `t0`, `t1`, `T`, `min`, `flip`, `label`, `src`, `kind` (anneal | storage), `d0`, `d1`, `dgain`, `dprev`, `peak`,
-  `t_peak`, `d_peak`, `h_peak`, `p_end`, `pslope`, `psign`, `flip_in`, `ratio`, `step_*`, `drift_*`, `rec_*`, `p0`, `rise`, `d_rise`, `h_rise`, `rref`, `cls`
+  `t_peak`, `d_peak`, `h_peak`, `p_end`, `pslope`, `psign`, `flip_in`, `ratio`, `step_*`, `drift_*`, `rec_*`, `p0`, `rise`, `d_rise`, `h_rise`, `rref`, `rref_tuned`, `rbest`,
+  `nbins`, `n_tunes`, `tune_gain`, `tune_rise`, `cls`
   (under | good | over | inconclusive, after an anneal only), `why`}.
 * `effect`: {`step`, `rec`}: {`med`, `n` (under, good, over), `p`}.
+* `tunes`: {`exp`, `mat`, `nd`, `sign`, `t0`, `t1`, `f0`, `f1` (GHz), `out` (MHz away from the other sign), `pb`, `pa`, `trend`,
+  `gain` (% polarization), `d`, `dd` (dose and dose across), `moves`, `kind`, `held_h`}; `tune_null`: {NH3, ND3}: {`n`, `p5`,
+  `p95`, `sd`}.
 * `segs`: {`exp`, `mat`, `seg` (cycle), `sign`, `n`, `d0`, `d1`, `slope` (MHz per Pe/cm²)}.
 * `steps`: {`exp`, `mat`, `t`, `n` (anneal number), `sign`, `fb`, `fa` (GHz), `df` (MHz), `dose`, `lag_b`, `lag_a`, `label`}.
 * `generated`, and `sources`: the build time of each browser export used.

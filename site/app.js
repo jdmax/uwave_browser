@@ -84,6 +84,24 @@ const CSHORT = { under: 'Under', good: 'Good', over: 'Over', inconclusive: 'Inco
 const clsCol = k => `var(--c-${k === 'inconclusive' ? 'inc' : k})`;
 const clsTag = c => c && c.cls ? `<span class="cls ${c.cls}">${CNAME[c.cls]}</span>` : '';
 const isND = c => c.group === 'ND3';
+// operator retunes (tools/build.py retunes, tune_kinds)
+const tunesOf = m => S.d.tunes.filter(u => u.exp === m.exp && u.mat === m.key);
+function doseAt(m, ts) {
+  const p = m.ppts;
+  if (!p.length) return 0;
+  let i = p.findIndex(q => q[0] >= ts);
+  if (i < 0) return p[p.length - 1][2];
+  if (i === 0) return p[0][2];
+  const a = p[i - 1], b = p[i];
+  return a[2] + (b[2] - a[2]) * (ts - a[0]) / (b[0] - a[0] || 1);
+}
+const TKIND = { fix: 'Fixed a setting that was off', worse: 'Moved to a worse setting', undo: 'Undid a worse move', none: 'No clear effect' };
+function tuneTip(u) {
+  return `<b>Retune · ${TKIND[u.kind]}</b><br>${fmtT(u.t0)} → ${fmtT(u.t1).slice(11)} ${tzName()} · ${sgName(u.sign)} sign<br>` +
+    `<span class="mono">${u.f0.toFixed(4)} → ${u.f1.toFixed(4)}</span> GHz (${signed(u.out)} MHz ${u.out >= 0 ? 'outward' : 'inward'}${u.moves > 1 ? `, ${u.moves} moves` : ''})<br>` +
+    `|P| <span class="mono">${num(u.pb)} → ${num(u.pa)}%</span> · gain beyond the trend <span class="mono">${signed(u.gain, 1)}%</span>` +
+    (u.held_h != null ? `<br>${u.kind === 'fix' ? 'the setting it replaced had been in place' : 'the worse setting stayed'} <span class="mono">${num(u.held_h, 1)}</span> h` : '');
+}
 function axes(svg, { L, R, T, B, W, H, x0, x1, y0, y1, sx, sy, xl, yl, nx = 6, ny = 5, yfmt = v => v, xfmt = v => v, zero }) {
   let o = '';
   for (const v of niceTicks(y0, y1, ny)) o += `<line x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}" stroke="${v === zero ? 'var(--zero)' : 'var(--track)'}"/><text x="${L - 6}" y="${sy(v) + 4}" text-anchor="end">${yfmt(v)}</text>`;
@@ -107,42 +125,71 @@ function cycTip(c) {
 }
 
 // ------------------------------------------------------------------ summary
+function cycleAt(exp, mat, ts) { return S.d.cycles.find(c => c.exp === exp && c.mat === mat && c.t0 <= ts && ts < c.t1) || S.d.cycles.find(c => c.exp === exp && c.mat === mat); }
+function tuneTable() {
+  const rows = S.d.tunes.filter(u => u.kind === 'fix' || u.kind === 'worse').sort((a, b) => b.kind.localeCompare(a.kind) || Math.abs(b.gain) - Math.abs(a.gain));
+  const head = ['Retune', 'Exp.', 'Material', 'When', 'Sign', 'Move, MHz', '|P| before → after', 'Gain beyond trend', 'Wrong setting held'];
+  $('#tuneTable').innerHTML = `<thead><tr>${head.map((h, i) => `<th class="${i < 5 ? 'l' : ''}">${h}</th>`).join('')}</tr></thead><tbody>` +
+    rows.map((u, i) => `<tr data-i="${i}" style="cursor:pointer"><td class="l">${u.kind === 'fix' ? '▲ fixed' : '▽ worse'}</td><td class="l">${esc(expName(u.exp))}</td>` +
+      `<td class="l wraptxt">${esc(u.mat)}</td><td class="l">${fmtT(u.t0).slice(0, 16)}</td><td class="l">${u.sign < 0 ? 'neg.' : 'pos.'}</td>` +
+      `<td>${signed(u.out)} <span class="muted">${u.out >= 0 ? 'out' : 'in'}</span></td><td>${num(u.pb)} → ${num(u.pa)}</td><td>${signed(u.gain, 1)}%</td>` +
+      `<td>${u.held_h != null ? num(u.held_h, 1) + ' h' : '—'}</td></tr>`).join('') + '</tbody>';
+  $('#tuneTable tbody').onclick = e => { const tr = e.target.closest('tr'); if (!tr) return; const u = rows[+tr.dataset.i]; openCycle(cycleAt(u.exp, u.mat, u.t0)); };
+  const n = S.d.tunes.length, nf = S.d.tunes.filter(u => u.kind === 'fix').length, nw = S.d.tunes.filter(u => u.kind === 'worse').length;
+  $('#tuneCount').textContent = `${nf} fixed and ${nw} worse, of ${n} retunes measured`;
+}
+const PNAME = { under: 'Under-irradiated', ok: 'Peaked at once', over: 'Over-irradiated?', reload: 'Not fresh', unknown: 'Too little data' };
+function prepTable() {
+  const order = ['under', 'over', 'ok', 'reload', 'unknown'];
+  const ms = S.d.mats.slice().sort((a, b) => order.indexOf(a.prep) - order.indexOf(b.prep) || EXPS.indexOf(a.exp) - EXPS.indexOf(b.exp));
+  const head = ['Preparation', 'Exp.', 'Material', 'Type', 'Irradiation (g2p)', 'Why'];
+  $('#prepTable').innerHTML = `<thead><tr>${head.map(h => `<th class="l">${h}</th>`).join('')}</tr></thead><tbody>` +
+    ms.map((m, i) => `<tr data-i="${i}" style="cursor:pointer"><td class="l">${PNAME[m.prep]}</td><td class="l">${esc(expName(m.exp))}</td><td class="l wraptxt">${esc(m.key)}</td>` +
+      `<td class="l">${GNAME[m.group]}</td><td class="l">${m.irr ? esc(m.irr) : '—'}</td><td class="l wraptxt">${esc(m.prep_why)}</td></tr>`).join('') + '</tbody>';
+  $('#prepTable tbody').onclick = e => { const tr = e.target.closest('tr'); if (!tr) return; const m = ms[+tr.dataset.i]; const c = S.d.cycles.find(c => c.exp === m.exp && c.mat === m.key && c.j === 0); if (c) openCycle(c); };
+}
 function summary() {
   const d = S.d, cs = d.cycles, ef = d.effect;
-  const seg = sg => { const v = d.segs.filter(x => x.sign === sg).map(x => x.slope); return { m: med(v), n: v.length, k: v.filter(x => x * sg < 0).length }; };
-  const ps = cs.filter(c => c.pslope != null), rs = cs.filter(c => c.ratio != null);
-  const fp = seg(1), fn = seg(-1);
+  const seg = sg => { const v = d.segs.filter(x => x.sign === sg).map(x => x.slope); return { n: v.length, k: v.filter(x => x * sg < 0).length }; };
+  const ps = cs.filter(c => c.pslope != null), rs = cs.filter(c => c.ratio != null), fp = seg(1), fn = seg(-1);
   const fig = (v, unit, l) => `<div class="fig"><div class="v">${v}<small>${unit}</small></div><div class="l">${l}</div></div>`;
   const ref = n => `<a href="#refs">[${n}]</a>`;
   const cnt = (f, k) => cs.filter(c => c.cls === k && f(c)).length;
   const nh = c => c.cls && !isND(c), nd = c => c.cls && isND(c);
-  // NH3: the recipes of good and under-annealed baths
   const rec = k => { const b = cs.filter(c => nh(c) && c.cls === k && c.kind === 'anneal' && c.T && c.min); return `${num(med(b.map(c => c.T)), 0)} K, ${num(med(b.map(c => c.min)), 0)} min`; };
-  // ND3 baths by minutes, and cell changes
-  const ndb = cs.filter(c => nd(c) && c.kind === 'anneal' && c.cls !== 'inconclusive'), mins = [...new Set(ndb.map(c => c.min))].sort((a, b) => b - a);
-  const ndMin = mins.map(m => `${m} min: ${['over', 'good', 'under'].map(k => [k, ndb.filter(c => c.min === m && c.cls === k).length]).filter(x => x[1]).map(([k, n]) => `${n} ${CSHORT[k].toLowerCase()}`).join(', ')}`).join('; ');
+  const ndb = cs.filter(c => nd(c) && c.kind === 'anneal'), mins = [...new Set(ndb.map(c => c.min))].sort((a, b) => b - a);
+  const ndMin = mins.map(m => `${m} min: ${['over', 'good', 'under', 'inconclusive'].map(k => [k, ndb.filter(c => c.min === m && c.cls === k).length]).filter(x => x[1]).map(([k, n]) => `${n} ${CSHORT[k].toLowerCase()}`).join(', ')}`).join('; ');
   const nds = cs.filter(c => nd(c) && isRet(c) && c.cls !== 'inconclusive');
+  const ov = cs.filter(c => c.cls === 'over'), still = cs.filter(c => c.cls === 'inconclusive' && /still improving/.test(c.why || ''));
   const st = ef.step, rc = ef.rec;
-  $('#sumHead').textContent = 'Sorted by how well each anneal worked, the frequency step lines up: under-annealed anneals left the microwave frequency where it was, good ones brought it most of the way back';
+  const T = d.tunes, tk = (k, nd_) => T.filter(u => u.kind === k && u.nd === nd_);
+  const mh = (a, f) => num(med(a.map(f).filter(v => v != null)), 1);
+  const fx = [tk('fix', false), tk('fix', true)], wo = [tk('worse', false), tk('worse', true)];
+  const under = cs.filter(c => c.cls === 'under' && c.rref), short = num(100 * (1 - med(under.map(c => c.rref))), 0);
+  const fresh = d.mats.filter(m => m.type !== 'ND3' && (m.prep === 'ok' || m.prep === 'under' || m.prep === 'over'));
+  $('#sumHead').textContent = 'Under-annealed baths left the microwave frequency where it was; good ones brought it most of the way back. Over-annealing hardly happened, and mistuned frequencies cost only a few percent';
   $('#sumText').innerHTML = `Each anneal and RGC cell change in the three experiments is classed by what polarization did next, NH₃ and ND₃ apart: ` +
-    `<span class="cls good">good</span>, <span class="cls under">under-annealed</span> (peaks at once, but short of the previous peak), ` +
+    `<span class="cls good">good</span>, <span class="cls under">under-annealed</span> (peaks at once, short of the previous peak), ` +
     `<span class="cls over">over-annealed</span> (starts low and climbs with dose) or <span class="cls inconclusive">inconclusive</span>. ` +
-    `At the bath anneals, the frequency step toward the other sign then rises in that order: a median ${signed(st.med[0], 1)} MHz for under-annealed, ` +
-    `${signed(st.med[1])} for good and ${signed(st.med[2])} for over-annealed, undoing ${num(100 * rc.med[0], 0)}%, ${num(100 * rc.med[1], 0)}% and ${num(100 * rc.med[2], 0)}% of the drift since the anneal before ` +
-    `(trend p = ${num(st.p, 3)}; only ${st.n[2]} over-annealed steps). Taken together, without the classes, the step showed no link to recovery, because over- and under-annealing both lower the next peak. ` +
-    `The frequency is the operators' setting, so a step of zero can also mean nobody retuned, which would lower the peak by itself. ` +
-    `NH₃ was almost never over-annealed (${cnt(nh, 'over')} of ${cs.filter(nh).length}): good and under-annealed baths used the same recipes (median ${rec('good')} against ${rec('under')}). ` +
-    `RGC's ND₃ followed the recipe: ${ndMin}. All ${nds.length} of its classifiable cell changes, days in liquid argon (87 K), were good. ` +
-    `McKee ${ref(1)} describes the drift for ND₃; neither earlier paper relates the step to how well the anneal worked. The rest confirms the known behaviour of irradiated ammonia ${ref(2)}. ` +
-    `<a href="#anneals">Anneal results</a> has the classes; <a href="#about">About the data</a> compares the numbers with both papers.`;
+    `Polarization also climbs while operators are still finding the frequency, and while a material is still improving with dose: under-irradiated in preparation, or ND₃, which keeps improving with dose in the cold. ` +
+    `Allowing for both leaves ${ov.length} over-annealed cycle${ov.length === 1 ? '' : 's'} in all (${ov.map(c => `${esc(expName(c.exp))} ${c.group === 'ND3' ? 'ND₃' : 'NH₃'}, ${esc(c.label)}`).join('; ')}); ` +
+    `${still.length} climbs were the material still improving. ` +
+    `At the bath anneals, the frequency step toward the other sign separates good from under-annealed: a median ${signed(st.med[1])} MHz against ${signed(st.med[0], 1)} MHz, undoing ${num(100 * rc.med[1], 0)}% against ${num(100 * rc.med[0], 0)}% of the drift since the anneal before (p = ${num(st.p, 3)}). ` +
+    `NH₃'s good and under-annealed baths used the same recipes (median ${rec('good')} against ${rec('under')}). RGC's ND₃ baths at 87 K: ${ndMin}; all ${nds.length} of its classifiable cell changes, days in liquid argon, were good. ` +
+    `<br><br>The frequency is set by hand. Of ${T.length} operator retunes measured, ${fx[0].length + fx[1].length} clearly fixed a setting that had been off and ${wo[0].length + wo[1].length} clearly moved to a worse one; the rest made no difference beyond the noise. ` +
+    `A wrong setting fixed later had been in place a median ${mh(fx[0], u => u.held_h)} h for NH₃ and ${mh(fx[1], u => u.held_h)} h for ND₃, and cost ${mh(fx[0], u => u.gain)}% and ${mh(fx[1], u => u.gain)}%. ` +
+    `That is too little to explain the under-annealed cycles, which fell a median ${short}% short of the previous peak, so their small frequency steps are more likely a sign of the weak anneal than its cause. ` +
+    `Of ${fresh.length} fresh NH₃ materials with enough data, ${fresh.filter(m => m.prep === 'ok').length} peaked at once (neither under- nor over-irradiated) and ${fresh.filter(m => m.prep === 'under').length} climbed; RGC's ND₃ climbed from 24% to 53% over its life. ` +
+    `McKee ${ref(1)} describes the frequency drift for ND₃; neither earlier paper relates the step to how well the anneal worked. The rest confirms the known behaviour of irradiated ammonia ${ref(2)}: polarization falls after its peak in ${ps.filter(c => c.pslope < 0).length} of ${ps.length} cycles and the frequency drifts outward in ${fp.k + fn.k} of ${fp.n + fn.n}. ` +
+    `<a href="#anneals">Anneal results</a> has the classes, the retunes and the fresh materials; <a href="#about">About the data</a> compares the numbers with both papers.`;
   $('#figs').innerHTML =
-    fig(st.med.map(v => signed(v, Math.abs(v) < 1 ? 1 : 0)).join(' / '), 'MHz', `Frequency step at a bath anneal, median: under / good / over-annealed (${st.n.join(', ')} steps). Undoes ${rc.med.map(v => num(100 * v, 0) + '%').join(' / ')} of the drift. Trend p = ${num(st.p, 3)}`) +
+    fig(`${signed(st.med[0], 1)} / ${signed(st.med[1])}`, 'MHz', `Frequency step at a bath anneal, median: under-annealed / good (${st.n[0]}, ${st.n[1]} steps). Undoes ${num(100 * rc.med[0], 0)}% / ${num(100 * rc.med[1], 0)}% of the drift. p = ${num(st.p, 3)}`) +
     fig(['good', 'under', 'over'].map(k => cnt(nh, k)).join(' / '), '', `NH₃ anneals good / under / over-annealed, of ${cs.filter(nh).length} (${cnt(nh, 'inconclusive')} inconclusive). Same recipes for good and under: ${rec('good')} against ${rec('under')}`) +
-    fig(`${nds.filter(c => c.cls === 'good').length} of ${nds.length}`, '', `RGC ND₃ cell changes (days at 87 K) that came out good. Baths at 87 K: ${ndMin}`) +
-    fig('×' + num(med(rs.map(c => c.ratio)), 2), '', `Known: peak after an anneal / peak before, median (higher in ${rs.filter(c => c.ratio > 1).length} of ${rs.length}). Polarization falls after the peak in ${ps.filter(c => c.pslope < 0).length} of ${ps.length} cycles; the frequency drifts outward in ${fp.k + fn.k} of ${fp.n + fn.n}`);
+    fig(`${fx[0].length + fx[1].length} / ${wo[0].length + wo[1].length}`, '', `Operator retunes that fixed a wrong setting / moved to a worse one, of ${T.length}. A wrong setting cost ${mh(fx[0], u => u.gain)}% (NH₃) / ${mh(fx[1], u => u.gain)}% (ND₃)`) +
+    fig(`${nds.filter(c => c.cls === 'good').length} of ${nds.length}`, '', `RGC ND₃ cell changes (days at 87 K) that came out good. Baths at 87 K: ${ndMin}`);
   const e = d.exps;
   $('#stats').textContent = EXPS.map(k => `${e[k].name} ${e[k].n_events.toLocaleString()} events, ${d.mats.filter(m => m.exp === k).length} materials, ${e[k].n_anneals} anneals${e[k].n_storage ? ` + ${e[k].n_storage} cell changes` : ''}`).join(' · ') +
-    ` · ${cs.length} cycles · built ${d.generated.slice(0, 10)}`;
+    ` · ${cs.length} cycles · ${T.length} retunes · built ${d.generated.slice(0, 10)}`;
   $('#psrc').innerHTML = EXPS.map(k => `<li>${esc(e[k].name)}: ${esc(e[k].psrc)}.</li>`).join('');
 }
 
@@ -294,6 +341,14 @@ function drawEx() {
       const [a, b] = fit(qx, q.map(p => p[1]));
       svg += `<line x1="${sx(a0)}" x2="${sx(a1)}" y1="${sy(a + b * a0)}" y2="${sy(a + b * a1)}" stroke="${col}" stroke-width="2.5" stroke-linecap="round"/>`;
     }
+    // operator retunes that clearly helped (▲, the setting before had been off) or hurt (▽)
+    for (const u of tunesOf(m).filter(u => u.sign === sg && (u.kind === 'fix' || u.kind === 'worse'))) {
+      const xv = byDose ? doseAt(m, u.t1) : u.t1;
+      if (!inX(xv)) continue;
+      const x = sx(xv), y = sy(u.f1), up = u.kind === 'fix', r = 5.5;
+      svg += `<path d="${up ? `M${x} ${y - r}L${x + r} ${y + r * 0.8}L${x - r} ${y + r * 0.8}Z` : `M${x} ${y + r}L${x + r} ${y - r * 0.8}L${x - r} ${y - r * 0.8}Z`}" fill="${up ? 'var(--ink)' : 'var(--panel)'}" stroke="var(--ink)" stroke-width="1.4"/>`;
+      hits.push({ x, y, u, kind: 'T' });
+    }
     svg += '</g>';
   }
   // x axis
@@ -329,6 +384,7 @@ function drawEx() {
     if (h.kind === 'A') { const ca = cyc.find(c => c.j === h.i + 1); return `<b>${isRet(h.a) ? 'Cell change' : 'Anneal'} ${h.i + 1}</b> · ${esc(h.a.label)}${h.a.flip ? ' · flipped' : ''}${h.a.src ? `<br><span class="muted">${esc(h.a.src)}</span>` : ''}<br>${fmtT(h.a.t)} ${tzName()}<br>dose on the material <span class="mono">${h.a.dose}</span> Pe/cm²` +
       (ca && ca.cls ? `<br>${clsTag(ca)}: ${esc(ca.why)}` : '') + '<br><i>Click for the cycle it started</i>'; }
     if (h.kind === 'C') return cycTip(h.c) + '<br><i>Click for details</i>';
+    if (h.kind === 'T') return tuneTip(h.u);
     const p = h.p;
     if (h.kind === 'P') return `<b class="mono">${signed(p[1], 1)}%</b> · ${p[3]} events<br>${fmtT(p[0])} ${tzName()}<br>dose <span class="mono">${p[2]}</span> Pe/cm²`;
     return `<b class="mono">${p[1].toFixed(3)} GHz</b> · ${sgName(h.sg)}<br>${fmtT(p[0])} ${tzName()}<br>dose <span class="mono">${p[2]}</span> Pe/cm²`;
@@ -340,7 +396,8 @@ function drawEx() {
   $('#exLegend').innerHTML = `<span><span class="dot" style="background:var(--neg)"></span>Negative</span><span><span class="dot" style="background:var(--pos)"></span>Positive</span>` +
     `<span>▼ cycle peak</span><span><span class="badge">n</span>anneal, shaded by temperature${known.length ? '' : ' (none recorded)'}</span>` +
     `<span>square: how well it worked, ${['good', 'under', 'over', 'inconclusive'].map(k => `<span class="cls ${k}">${CSHORT[k].toLowerCase()}</span>`).join(' ')}</span>` +
-    (m.anneals.some(isRet) ? `<span><span class="badge ret"></span>cell change: stored in liquid argon (87 K)</span>` : '') + `<span>Lines: fit within each cycle</span>`;
+    (m.anneals.some(isRet) ? `<span><span class="badge ret"></span>cell change: stored in liquid argon (87 K)</span>` : '') + `<span>Lines: fit within each cycle</span>` +
+    `<span>▲ retune that fixed a setting that was off · ▽ retune to a worse one</span>`;
 }
 function card() {
   const c = S.cyc, el = $('#card');
@@ -544,7 +601,7 @@ function wire() {
   $('#expSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.exp = b.dataset.v; S.mat = null; S.cyc = null; fillControls(); drawEx(); card(); });
   $('#matSel').addEventListener('change', e => { S.mat = e.target.value; S.cyc = null; fillControls(); drawEx(); card(); });
   $('#xSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled) return; S.x = b.dataset.v; fillControls(); drawEx(); });
-  $('#tzSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.tz = b.dataset.v; fillControls(); drawEx(); card(); table(); });
+  $('#tzSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.tz = b.dataset.v; fillControls(); drawEx(); card(); table(); tuneTable(); });
   $('#wholeBtn').addEventListener('click', () => { S.cyc = null; fillControls(); drawEx(); card(); table(); });
   $('#outSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.out = b.dataset.v; document.querySelectorAll('#outSeg button').forEach(x => x.classList.toggle('on', x === b)); drawOut(); });
   $('#grpChips').addEventListener('change', e => { const g = e.target.dataset.g; e.target.checked ? S.grp.add(g) : S.grp.delete(g); redrawAcross(); });
@@ -564,6 +621,6 @@ async function init() {
   const r = await fetch(new URL('data/uwave.json', location.href).href);
   if (!r.ok) throw new Error(`data/uwave.json: HTTP ${r.status}`);
   S.d = await r.json();
-  summary(); effTable(); chips(); fillControls(); wire(); drawEff(); drawEx(); redrawAcross();
+  summary(); effTable(); tuneTable(); prepTable(); chips(); fillControls(); wire(); drawEff(); drawEx(); redrawAcross();
 }
 init().catch(e => { console.error(e); $('#stats').textContent = 'Failed to load data: ' + e.message; });
