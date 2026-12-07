@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="style.css?v=51909aacbc">
+<link rel="stylesheet" href="style.css?v=c31a5354c2">
 </head>
 <body>
 <div class="wrap">
@@ -22,7 +22,7 @@
       Each cycle records how its anneal was done, how polarization built up and decayed with dose, and how the microwave
       frequency moved.</p>
     <p class="stats" id="stats">Loading…</p>
-    <nav class="crumb"><a href="#summary">Summary</a> · <a href="#explorer">By material</a> · <a href="#across">Across experiments</a> ·
+    <nav class="crumb"><a href="#summary">Summary</a> · <a href="#anneals">Anneal results</a> · <a href="#explorer">By material</a> · <a href="#across">Across experiments</a> ·
       <a href="#cycles">Cycles</a> · <a href="#about">About the data</a></nav>
   </header>
 
@@ -30,6 +30,22 @@
     <h2 id="sumHead">Summary</h2>
     <p class="hint" id="sumText"></p>
     <div class="figs" id="figs"></div>
+  </section>
+
+  <section class="panel" id="anneals">
+    <div class="sechead"><h2>How well each anneal worked</h2><div class="celllegend" id="effLegend"></div></div>
+    <p class="hint">Every anneal and RGC cell change in the three experiments, classed by what polarization did in the cycle
+      after it. NH<sub>3</sub> and ND<sub>3</sub> are kept apart.
+      <span class="cls good">Good</span>: |P| peaks at once, within 10% of the previous peak or above it, then falls with dose.
+      <span class="cls under">Under-annealed</span> (too weak): |P| peaks at once, but more than 10% below the previous peak.
+      <span class="cls over">Over-annealed</span> (too strong, too few radicals left): |P| starts low and climbs with dose to its
+      peak, then falls. <span class="cls inconclusive">Inconclusive</span>: too little data or dose to tell, or something other
+      than the anneal at work. <a href="#about-classes">How the classes are drawn</a>.</p>
+    <div class="plotbox" id="eff"></div>
+    <p class="hint">The frequency step at each anneal, toward the other sign's frequency, one point per anneal and sign where
+      the same sign ran on both sides. Bars mark the medians of bath anneals; hollow points are RGC cell changes, left out of the
+      medians because the frequency was reset after days away. Click a point to open its cycle.</p>
+    <div class="tablewrap"><table class="data eff" id="effTable"></table></div>
   </section>
 
   <section class="panel" id="explorer">
@@ -133,7 +149,21 @@
         139.8–140.8 GHz (69.7–70.6 GHz), are left out.</p>
       <p><b>Known oddities.</b> The CLAS note's calibration constant for RGC ND<sub>3</sub> period D02 (Jul 28 – Aug 1, 2022) is −3.35,
         against −14.5 online, so that cycle's offline polarization is about four times lower than online. g2p material 20 has no offline
-        dose. Hours are not a useful measure of time to peak, because cycles include stretches out of the beam.</p>
+        dose. Hours are not a useful measure of time to peak, because cycles include stretches out of the beam. Period D04
+        (Aug 8 – Sep 6, 2022) has the same problem (−3.08 against −14.5), which is why RGC ND<sub>3</sub> cycles 4 and 6 peak
+        near 10%.</p>
+      <p id="about-classes"><b>Anneal classes.</b> Each cycle after an anneal or RGC cell change gets one class. Inconclusive
+        comes first: fewer than six hourly polarization readings, less than 0.5 Pe/cm² in the cycle, or a peak below half of
+        the level before the anneal (the previous peak or the previous cycle's end, as in RGC ND<sub>3</sub> periods D02 and
+        D04). Over-annealed: |P| rises at least 8% to its peak, over at least 0.3 Pe/cm² and 2 h. The rise is counted only after
+        the DNP build-up, 2 h for NH<sub>3</sub> and 12 h for ND<sub>3</sub> from the start of the run of same-sign readings
+        that leads to the peak. Those are the median times these data take to reach 90% of a plateau from near zero (38
+        NH<sub>3</sub> and 6 ND<sub>3</sub> rebuilds). Otherwise the peak is compared with the previous peak: under 90% is
+        under-annealed, 90% or above is good. For ND<sub>3</sub>, the previous peak of the same sign is used, since RGC
+        ND<sub>3</sub> polarized to a median 41% positive against 32% negative; NH<sub>3</sub> reached 70% and 67%. With no
+        earlier peak, the cycle is inconclusive. The classes depend on these thresholds. Comparing with the median of all
+        earlier peaks instead leaves 13 of the 16 NH<sub>3</sub> under-anneals as they are, but makes all 3 ND<sub>3</sub>
+        under-anneals good, because RGC ND<sub>3</sub> improved with dose.</p>
       <p><b>Comparison with earlier work.</b> That polarization in irradiated ammonia falls with dose and comes back with an
         anneal, many times over, is established: Crabb and Meyer [2] review it. McKee [1] reports how the UVa ammonia targets
         behaved in six SLAC and JLab electron-beam experiments from 1993 to 2002, mostly using ND<sub>3</sub> in JLab's Gen01, at
@@ -156,8 +186,12 @@
           temperature. The temperature was raised in 5 K steps, up to 115 K, once polarization stopped coming back to its
           previous maximum after about 15 anneals. RGC's ND<sub>3</sub> was only ever annealed at 87 K. Its 10–60 min baths
           mostly fell short of the previous peak (median ×0.83, higher in 3 of 10). The days in liquid argon at its cell changes
-          mostly beat the previous peak (median ×1.33, higher in 6 of 8). This suggests that a long time at 87 K can do for
-          ND<sub>3</sub> what [1] got from a hotter anneal. NH<sub>3</sub> recovered about the same either way (×1.04 after a
+          mostly beat the previous peak (median ×1.33, higher in 6 of 8), and all 7 that could be classed were good. Its two
+          classifiable 60 min baths look over-annealed: polarization started low and climbed for 2.5–3.8 Pe/cm². That would put
+          the best ND<sub>3</sub> bath below 60 min at 87 K, not at 95 K as in [1], and it sits badly with days at the same
+          87 K coming out good. Both of those baths came early, at 4–15 Pe/cm², while this ND<sub>3</sub> was still improving
+          with dose as in [1], so part of the climb may be that and not the anneal. The one 10 min bath was under-annealed, and
+          the 30 min baths were mixed (3 good, 1 over, 2 under). NH<sub>3</sub> recovered about the same either way (×1.04 after a
           bath, ×0.99 after a cell change). For NH<sub>3</sub>, [2] reports a complete recovery at about 77 K that can be
           repeated many times; here NH<sub>3</sub> peaks also come back to about the previous one, after anneals at 70–110 K.</li>
         <li><i>Decay dose.</i> [2] gives the dose that reduces polarization to 1/e: 7 and 17.5 Pe/cm² for NH<sub>3</sub>, which
@@ -186,6 +220,6 @@
     Code © 2026 James Maxwell, <a href="LICENSE.txt">MIT license</a>.</footer>
 </div>
 <div id="tip" hidden></div>
-<script src="app.js?v=94ced3cbe9"></script>
+<script src="app.js?v=2267cb6ee2"></script>
 </body>
 </html>

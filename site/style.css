@@ -4,6 +4,7 @@
   --line: #d6dde4; --track: #e3e8ed; --canvas-bg: #f7f9fa;
   --accent: #2a78d6; --accent-soft: #dde9f8;
   --neg: #2a78d6; --pos: #b4531b; --anneal: #7a3fb8; --zero: #9aa6b2; --t-lo: #cdb8f2; --t-hi: #3a137f;
+  --c-under: #c99400; --c-good: #237a4b; --c-over: #d0508a; --c-inc: #9aa6b2;
   --f-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
   --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
@@ -14,6 +15,7 @@
     --line: #283440; --track: #24303b; --canvas-bg: #111a22;
     --accent: #4d95ea; --accent-soft: #1b2c40;
     --neg: #4d95ea; --pos: #e5834a; --anneal: #b48af0; --zero: #5b6875; --t-lo: #4a2f86; --t-hi: #e6d7ff; color-scheme: dark;
+    --c-under: #b88a20; --c-good: #2b9660; --c-over: #e0609e; --c-inc: #5b6875;
   }
 }
 :root[data-theme="dark"] {
@@ -21,6 +23,7 @@
   --line: #283440; --track: #24303b; --canvas-bg: #111a22;
   --accent: #4d95ea; --accent-soft: #1b2c40;
   --neg: #4d95ea; --pos: #e5834a; --anneal: #b48af0; --zero: #5b6875; --t-lo: #4a2f86; --t-hi: #e6d7ff; color-scheme: dark;
+    --c-under: #b88a20; --c-good: #2b9660; --c-over: #e0609e; --c-inc: #5b6875;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -139,3 +142,13 @@ h3 { font-family: var(--f-display); font-weight: 600; font-size: 1.05rem; margin
 .kvgrid span:first-child { color: var(--muted); }
 .kvgrid span:last-child { font-family: var(--f-mono); text-align: right; }
 table.data td.dimcell { color: var(--muted); }
+
+/* anneal effectiveness */
+.cls { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.cls::before { content: ""; width: 9px; height: 9px; border-radius: 2px; background: var(--cc); flex: none; }
+.cls.good { --cc: var(--c-good); } .cls.under { --cc: var(--c-under); } .cls.over { --cc: var(--c-over); } .cls.inconclusive { --cc: var(--c-inc); }
+#eff { height: 380px; }
+table.data.eff td, table.data.eff th { white-space: normal; }
+table.data.eff tbody tr { cursor: default; }
+table.data.eff th { cursor: default; }
+table.data.eff tr.sp td { background: var(--canvas-bg); font-family: var(--f-display); font-weight: 600; text-align: left; color: var(--ink); }

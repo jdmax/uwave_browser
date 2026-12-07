@@ -37,6 +37,13 @@ PSRC = {"rgc": "online area × offline CC (CLAS-note calibration), the RGC brows
         "sane": "online area × Yale gain × the material's offline CC (the 2011 corrected online polarization), the SANE browser's pol_corr"}
 FBIN = {"rgc": 1800, "g2p": 600, "sane": 600}
 U8 = ("cup", "kind", "mat", "pos", "sp", "lab", "ch")
+# How well an anneal worked, from the cycle after it (see classify)
+RISE, RISE_DOSE, RISE_H = 0.08, 0.3, 2.0   # over-annealed: |P| climbs >= 8% to its peak, over >= 0.3 Pe/cm2 and >= 2 h,
+BUILD = (2, 12)                             # counted from 2 h (NH3) / 12 h (ND3) into the run: the median DNP build-up to 90%
+                                            # in these data (38 NH3 and 6 ND3 rebuilds from near zero)
+UNDER = 0.9                                 # under-annealed: peak below 90% of the previous peak (same sign for ND3)
+ODD = 0.5                                   # a peak below half of that, or of the level just before the anneal: not the anneal
+MIN_DOSE, MIN_BINS = 0.5, 6
 
 
 def col(site, name):
@@ -321,9 +328,12 @@ def analyse(exp, ev, ann, info):
                 steps.append(x)
                 step_of[(j + 1, sg)] = x
         # cycles
-        prev_peak = None
+        # reference for recovery: the previous peak; for ND3 the previous peak of the same sign, since ND3 polarizes to about
+        # 41% positive against 32% negative (NH3: 70% against 67%)
+        prev_peak, prev_ref, last = None, None, {}
         for j in range(len(edges) - 1):
             c0, c1 = edges[j], edges[j + 1]
+            saved = (prev_ref, dict(last))
             a = an[j - 1] if j else None
             # the field can change within a material's life (g2p ramped from 2.5 T to 5 T with materials still in place):
             # the cycle takes its majority field, and polarization bins whose nearest frequency reading (within 2 h) is at the
@@ -359,8 +369,21 @@ def analyse(exp, ev, ann, info):
                 if prev_peak:
                     cy["ratio"] = round(cy["peak"] / prev_peak, 3)
                 prev_peak = cy["peak"]
+                # the run of same-sign, polarizing bins that leads up to the peak: where it starts and from what level
+                y_raw, k0 = np.abs([b[1] for b in pb]), ip
+                while k0 and sg_n[k0 - 1] == psg and y_raw[k0 - 1] > max(5, 0.3 * ys[ip]):
+                    k0 -= 1
+                # skip the DNP build-up: a rise within BUILD hours of the run's start is not dose at work
+                k1 = next((i for i in range(k0, ip + 1) if pb[i][0] >= pb[k0][0] + BUILD[inf["type"] == "ND3"] * H), ip)
+                p0 = float(np.median(y_raw[k1:min(k1 + 3, ip + 1)]))
+                cy.update({"p0": round(p0, 1), "rise": round(1 - p0 / ys[ip], 3), "d_rise": round(pb[ip][2] - pb[k1][2], 2),
+                           "h_rise": round((pb[ip][0] - pb[k1][0]) / H, 1)})
+                ref = last.get(psg) if inf["type"] == "ND3" else prev_ref
+                if ref:
+                    cy["rref"] = round(cy["peak"] / ref, 3)
+                last[psg] = prev_ref = cy["peak"]
             else:
-                prev_peak = None
+                prev_peak, prev_ref, last = None, None, {}
             for sg, nm in ((1, "pos"), (-1, "neg")):
                 st, sd, sdp = step_of.get((j, sg)), seg_of.get((j, sg)), seg_of.get((j - 1, sg))
                 if sd:
@@ -371,10 +394,63 @@ def analyse(exp, ev, ann, info):
                         away = -sdp["slope"] * sg * (sdp["d1"] - sdp["d0"])
                         if away > 5:
                             cy[f"rec_{nm}"] = round(cy[f"step_{nm}"] / away, 2)
+            if j:
+                cy["cls"], cy["why"] = classify(cy, cycles[-1] if cycles and cycles[-1]["mat"] == k else None)
+                if cy["why"].endswith("before the anneal"):   # a peak set aside as not the anneal's doing is no reference either
+                    prev_ref, last = saved
             cycles.append(cy)
     return {"name": NAMES[exp], "long": LONG[exp], "psrc": PSRC[exp], "n_events": int(len(t)), "n_freq": int(goodf.sum()),
             "n_glitch": n_glitch, "n_ambiguous": n_amb, "n_anneals": len({a["t"] for a in ann if a.get("kind", "anneal") == "anneal"}),
             "n_storage": len({a["t"] for a in ann if a.get("kind") == "storage"})}, mats, segs, steps, cycles
+
+
+def classify(cy, prev):
+    """How well the anneal (or RGC cell change) that started this cycle worked, from the polarization after it.
+
+    over          too strong: too few radicals left, so |P| starts low and climbs with dose to its peak before it decays
+    under         too weak: |P| peaks at once, below 90% of the previous peak (of the same sign for ND3), then decays
+    good          |P| peaks at once, within 10% of that peak or above it, then decays
+    inconclusive  too little data or dose to tell, no earlier peak, or a peak so low that something
+                  other than the anneal is at work (polarizing at a poor frequency, say)
+    """
+    if "peak" not in cy or cy["nbins"] < MIN_BINS:
+        return "inconclusive", "too few polarization readings"
+    if cy["dgain"] < MIN_DOSE:
+        return "inconclusive", f"only {cy['dgain']:.2f} Pe/cm² in the cycle"
+    floor = max(x for x in (cy.get("rref") and cy["peak"] / cy["rref"], prev and prev.get("p_end"), 0) if x is not None)
+    if cy["peak"] < ODD * floor:
+        return "inconclusive", f"peak {cy['peak']:.0f}% is under half of the {floor:.0f}% before the anneal"
+    if cy["rise"] >= RISE and cy["d_rise"] >= RISE_DOSE and cy["h_rise"] >= RISE_H:
+        return "over", f"|P| climbed from {cy['p0']:.0f}% to {cy['peak']:.0f}% over {cy['d_rise']:.2f} Pe/cm² ({cy['h_rise']:.0f} h)"
+    if cy.get("rref") is None:
+        return "inconclusive", "no earlier peak to compare with"
+    if cy["rref"] < UNDER:
+        return "under", f"peak {cy['peak']:.0f}% is {100 * cy['rref']:.0f}% of the previous peak" + (" of the same sign" if cy["group"] == "ND3" else "")
+    return "good", f"peak {cy['peak']:.0f}% is {100 * cy['rref']:.0f}% of the previous peak" + (" of the same sign" if cy["group"] == "ND3" else "")
+
+
+CLS = ("under", "good", "over")
+
+
+def trend_p(groups, n=20000, seed=1):
+    """One-sided Jonckheere-Terpstra permutation p-value that values rise in the order of the groups."""
+    v = np.concatenate([np.asarray(g, float) for g in groups])
+    lab = np.repeat(np.arange(len(groups)), [len(g) for g in groups])
+    C = (v[None, :] > v[:, None]) + 0.5 * (v[None, :] == v[:, None])   # C[a, b]: b above a
+    stat = lambda L: float((C * (L[:, None] < L[None, :])).sum())
+    obs, rng = stat(lab), np.random.default_rng(seed)
+    return round(float(np.mean([stat(rng.permutation(lab)) >= obs for _ in range(n)])), 4)
+
+
+def effect(cycles):
+    """Frequency step at an anneal by how well the anneal worked: bath anneals (not RGC cell changes), both species."""
+    out = {}
+    for f in ("step", "rec"):
+        g = [[c[f"{f}_{nm}"] for c in cycles if c.get("cls") == k and c["kind"] == "anneal" for nm in ("pos", "neg") if f"{f}_{nm}" in c]
+             for k in CLS]
+        out[f] = {"med": [round(float(np.median(x)), 2) if x else None for x in g], "n": [len(x) for x in g],
+                  "p": trend_p([x for x in g if x])}
+    return out
 
 
 def stamp_assets(site):
@@ -420,6 +496,14 @@ def main():
         ps = np.array([c["pslope"] for c in cs if "pslope" in c])
         print(f"{g}: {len(cs)} cycles; peak / previous peak median {np.median(r) if len(r) else float('nan'):.2f} "
               f"(higher in {int((r > 1).sum())}/{len(r)}); P after the peak falls with dose in {int((ps < 0).sum())}/{len(ps)} cycles")
+    for sp in ("NH3", "ND3"):
+        cs = [c for c in out["cycles"] if c.get("cls") and (c["group"] == "ND3") == (sp == "ND3")]
+        print(f"{sp} anneals: " + ", ".join(f"{k} {sum(c['cls'] == k for c in cs)}" for k in (*CLS, "inconclusive")))
+    out["effect"] = effect(out["cycles"])
+    e = out["effect"]
+    print("bath anneals, frequency step by under / good / over: median " + " / ".join(map(str, e["step"]["med"])) +
+          f" MHz (n {e['step']['n']}, trend p {e['step']['p']}); drift undone " + " / ".join(map(str, e["rec"]["med"])) +
+          f" (n {e['rec']['n']}, p {e['rec']['p']})")
     os.makedirs(a.out, exist_ok=True)
     path = os.path.join(a.out, "uwave.json")
     with open(path, "w", encoding="utf-8") as fh:

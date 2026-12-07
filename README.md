@@ -5,8 +5,11 @@ changed with radiation dose and anneals: CLAS12 Run Group C (Hall B, 2022–23),
 2009). The data are split into **cycles**: one material from one anneal to the next. Each cycle records how its anneal was
 done, how polarization built up and decayed with dose, and how the microwave frequency moved.
 
-The page has four parts:
+The page has five parts:
 
+* **Anneal results.** Every anneal and RGC cell change, classed by what polarization did next (good, under-annealed,
+  over-annealed or inconclusive), NH₃ and ND₃ apart, with the frequency step at each anneal by class and a table of how each
+  class was annealed and behaved.
 * **By material.** Polarization and the two microwave frequencies (one per polarization sign) against material dose or date,
   with anneal badges shaded by temperature and the peak of each cycle marked. Clicking a badge or peak zooms to that cycle and
   shows its numbers.
@@ -102,6 +105,18 @@ To preview locally: `cd site; ..\..\rgc_browser\.venv\Scripts\python -m http.ser
   * `step_pos|neg`: the frequency step at the anneal, MHz toward the other sign.
   * `drift_pos|neg`: the frequency slope against dose during the cycle, MHz per Pe/cm² away from the other sign.
   * `rec_pos|neg`: the step divided by the previous cycle's drift away (its slope × dose span), when that drift exceeds 5 MHz.
+* **Anneal classes (`cls`, `why`).** Each cycle after an anneal or cell change gets one class, tested in this order:
+  * inconclusive: fewer than 6 hourly readings, less than 0.5 Pe/cm² in the cycle, or a peak under half of the level before
+    the anneal (the reference peak or the previous cycle's `p_end`), as in RGC ND₃ periods D02 and D04. Such a peak is not
+    used as a later reference.
+  * over-annealed: |P| rises at least 8% to its peak (`rise`), over at least 0.3 Pe/cm² (`d_rise`) and 2 h (`h_rise`),
+    counted from `p0`: the level 2 h (NH₃) or 12 h (ND₃) into the run of same-sign readings above 30% of the peak that leads
+    to it. Those are the median times to 90% of a plateau in these data (38 NH₃ and 6 ND₃ rebuilds from near zero).
+  * otherwise `rref` = peak / previous peak; for ND₃ the previous peak of the same sign (RGC ND₃: median 41% positive,
+    32% negative; NH₃: 70% and 67%). Under 0.9 is under-annealed, 0.9 or more is good, none is inconclusive.
+
+  `effect` holds the frequency step and `rec` medians at bath anneals (not cell changes) by class, under / good / over, with a
+  one-sided Jonckheere–Terpstra permutation p-value for a rise in that order.
 * **Frequency drift (`segs`).** A straight-line fit of frequency against material dose per cycle and sign: at least 20 readings
   (from 30 min after the anneal) spanning more than 0.5 Pe/cm².
 * **Frequency steps (`steps`).** The median of the last 3 h of a sign before the anneal against the first 3 h after it
@@ -112,19 +127,23 @@ Notes:
   then.
 * Crews made anneals hotter and longer as dose built up, so anneal temperature and duration partly reflect how damaged the
   material already was.
-* The CLAS note's CC for RGC ND₃ period D02 (Jul 28 – Aug 1, 2022) is −3.35 against −14.5 online, so that cycle's offline
-  polarization is about four times lower than online.
+* The CLAS note's CC for RGC ND₃ periods D02 (Jul 28 – Aug 1, 2022) and D04 (Aug 8 – Sep 6) is −3.35 and −3.08 against
+  −14.5 online, so those cycles' offline polarization is about four times lower than online.
+* The classes depend on their thresholds. Against the median of all earlier peaks instead of the previous one, 13 of 16 NH₃
+  under-anneals stay under, but all 3 ND₃ under-anneals become good. A frequency step of zero can mean nobody retuned.
 
 ## Data format (site/data/uwave.json)
 
 * `exps.<rgc|g2p|sane>`: `name`, `long`, `psrc` (polarization source), `n_events`, `n_freq`, `n_glitch`, `n_ambiguous`,
-  `n_anneals`.
+  `n_anneals`, `n_storage`.
 * `mats`: `exp`, `key`, `type`, `field`, `group`, `dose_max`, `n`, `nf`, `agree` (NMR-sign agreement), and:
   * `ppts`: [[t, P % signed, dose Pe/cm², events]], 1 h medians;
   * `fpts`: [[t, f GHz, dose, sign]], 30 min (RGC) or 10 min medians;
   * `anneals`: [{`t`, `dose`, `T`, `min`, `flip`, `label`, `src`, `kind`}].
 * `cycles`: {`exp`, `mat`, `group`, `j`, `t0`, `t1`, `T`, `min`, `flip`, `label`, `src`, `kind` (anneal | storage), `d0`, `d1`, `dgain`, `dprev`, `peak`,
-  `t_peak`, `d_peak`, `h_peak`, `p_end`, `pslope`, `psign`, `flip_in`, `ratio`, `step_*`, `drift_*`, `rec_*`}.
+  `t_peak`, `d_peak`, `h_peak`, `p_end`, `pslope`, `psign`, `flip_in`, `ratio`, `step_*`, `drift_*`, `rec_*`, `p0`, `rise`, `d_rise`, `h_rise`, `rref`, `cls`
+  (under | good | over | inconclusive, after an anneal only), `why`}.
+* `effect`: {`step`, `rec`}: {`med`, `n` (under, good, over), `p`}.
 * `segs`: {`exp`, `mat`, `seg` (cycle), `sign`, `n`, `d0`, `d1`, `slope` (MHz per Pe/cm²)}.
 * `steps`: {`exp`, `mat`, `t`, `n` (anneal number), `sign`, `fb`, `fa` (GHz), `df` (MHz), `dose`, `lag_b`, `lag_a`, `label`}.
 * `generated`, and `sources`: the build time of each browser export used.
